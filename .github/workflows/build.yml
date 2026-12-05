@@ -1,0 +1,86 @@
+name: Build APK
+
+# 用法:
+# 1) 往仓库根目录上传 .zip  -> 自动解压覆盖源码
+# 2) 发布 Release(标签如 v1.2.1) -> 自动打包签名 APK 并附在 Release 里
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and commit
+        run: |
+          shopt -s nullglob
+          files=(*.zip)
+          if [ ${#files[@]} -eq 0 ]; then echo "no zip"; exit 0; fi
+          for f in "${files[@]}"; do
+            unzip -o -q "$f" -x ".github/*" "__MACOSX/*"
+            rm -f "$f"
+          done
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Update source from zip" || exit 0
+          git push
+
+  build:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # 标签 v1.2.3 -> versionName 1.2.3, versionCode 10203
+      - name: Compute version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            NAME="${GITHUB_REF_NAME#v}"
+          else
+            NAME="0.0.${GITHUB_RUN_NUMBER}"
+          fi
+          IFS=. read -r MA MI PA <<< "$NAME"
+          CODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Build release APK
+        run: >
+          gradle assembleRelease --no-daemon
+          -PversionName=${{ steps.ver.outputs.name }}
+          -PversionCode=${{ steps.ver.outputs.code }}
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk "LCQCommand-${{ steps.ver.outputs.name }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LCQCommand-${{ steps.ver.outputs.name }}
+          path: LCQCommand-${{ steps.ver.outputs.name }}.apk
+
+      - name: Publish Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: LCQCommand-${{ steps.ver.outputs.name }}.apk
+          generate_release_notes: true
