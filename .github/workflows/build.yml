@@ -21,21 +21,19 @@ jobs:
           set -e
           PROJECT_DIR=""
 
-          # First check whether the Android project is already checked out.
           if [ -f "settings.gradle" ] || [ -f "settings.gradle.kts" ]; then
             PROJECT_DIR="."
           else
-            # Extract a source archive if the repository contains one.
             ARCHIVE="$(find . -maxdepth 2 -type f -iname '*.zip' -print -quit)"
             if [ -n "$ARCHIVE" ]; then
               mkdir -p unpacked
               unzip -oq "$ARCHIVE" -d unpacked
             fi
 
-            SETTINGS_FILE="$(find . -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) \\
-              -not -path './.git/*' \\
-              -not -path './.gradle/*' \\
-              -print -quit)"
+            SETTINGS_FILE="$(find . -type f -name settings.gradle -not -path './.git/*' -not -path './.gradle/*' -print -quit)"
+            if [ -z "$SETTINGS_FILE" ]; then
+              SETTINGS_FILE="$(find . -type f -name settings.gradle.kts -not -path './.git/*' -not -path './.gradle/*' -print -quit)"
+            fi
 
             if [ -z "$SETTINGS_FILE" ]; then
               echo "ERROR: Cannot find settings.gradle or settings.gradle.kts."
