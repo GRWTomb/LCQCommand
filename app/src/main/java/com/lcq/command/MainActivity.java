@@ -207,12 +207,12 @@ public class MainActivity extends Activity {
         big.setImageResource(R.drawable.donate);
         root.addView(big, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        Button save = Ui.button(this, "保存图片", true, () -> saveDonateImage());
-        Button close = Ui.button(this, "关闭", false, d::dismiss);
+        TextView save = Ui.button(this, "保存图片", true, () -> saveDonateImage());
+        TextView close = Ui.button(this, "关闭", false, d::dismiss);
         LinearLayout bar = Ui.row(this);
         bar.addView(save, Ui.weight());
         bar.addView(close, Ui.weight());
-        root.addView(bar, Ui.margins(this, 24, 24, 24, 24));
+        root.addView(bar, Ui.margins(this, -1, -2, 24, 24, 24, 24));
         d.setContentView(root);
         d.show();
     }
