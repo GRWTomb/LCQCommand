@@ -8,6 +8,7 @@ public class Cmd {
         public final String label, desc, insert;
         public final boolean space; // 插入后是否自动加空格
         public final int from;      // 替换起点
+        public String icon;         // 物品/方块 ID，用于显示图标；没有则为 null
         Sug(String label, String desc, String insert, boolean space, int from) {
             this.label = label; this.desc = desc; this.insert = insert; this.space = space; this.from = from;
         }
@@ -30,6 +31,7 @@ public class Cmd {
     public final Map<String, String> names = new LinkedHashMap<>();
     private final Map<String, List<List<Param>>> syntax = new HashMap<>();
     private final Map<String, List<String[]>> dict = new HashMap<>();
+    private boolean jsonDone; // 最近一次 JSON 补全是否已经是完整的 JSON
 
     /** commands.txt: “@名称|说明” 开始一个指令，之后每行一种写法。 */
     public void loadCommands(String text) {
@@ -75,6 +77,15 @@ public class Cmd {
             int i = line.indexOf('=');
             if (i > 0 && cur != null) cur.add(new String[]{line.substring(0, i), line.substring(i + 1)});
         }
+    }
+
+    /** 合并联网获得的条目：已有的 ID 保留原中文名，只追加新 ID。 */
+    public synchronized void mergeDict(String kind, Map<String, String> add) {
+        List<String[]> l = dict.computeIfAbsent(kind, k -> new ArrayList<>());
+        Set<String> have = new HashSet<>();
+        for (String[] e : l) have.add(e[0]);
+        for (Map.Entry<String, String> e : add.entrySet())
+            if (have.add(e.getKey())) l.add(new String[]{e.getKey(), e.getValue()});
     }
 
     public int count(String kind) { List<String[]> l = dict.get(kind); return l == null ? 0 : l.size(); }
@@ -242,8 +253,9 @@ public class Cmd {
         }
         Tok cur = t.get(ti);
         if (ti == last) {
+            jsonDone = false;
             suggest(p, cur, r);
-            return p.optional && cur.s.isEmpty();
+            return (p.optional && cur.s.isEmpty()) || jsonDone;
         }
         if (!accepts(p, cur.s)) return false;
         return match(f, pi + 1, t, ti + 1, r, input, cmd);
@@ -282,9 +294,16 @@ public class Cmd {
         }
     }
 
+    private static boolean isAscii(String s) {
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) > 127) return false;
+        return true;
+    }
+
+    /** 英文输入只按开头匹配；中文输入才按名称包含匹配。 */
     private void opt(Result r, Tok cur, String id, String desc) {
-        if (id.startsWith(cur.s) || (!cur.s.isEmpty() && (desc.contains(cur.s) || id.contains(cur.s))))
-            r.list.add(new Sug(id, desc, id, true, cur.start));
+        boolean hit = cur.s.isEmpty() || id.startsWith(cur.s)
+                || (!isAscii(cur.s) && desc.contains(cur.s));
+        if (hit) r.list.add(new Sug(id, desc, id, true, cur.start));
     }
 
     private void suggest(Param p, Tok cur, Result r) {
@@ -313,97 +332,187 @@ public class Cmd {
         }
     }
 
+    // ---------- JSON 组件：按括号层级逐步解析 ----------
+    private static final int E_KEY_OR_END = 0, E_KEY = 1, E_COLON = 2, E_VALUE = 3, E_AFTER = 4, E_VAL_OR_END = 5;
+    private static final String[][] COMPONENTS = {
+        {"keep_on_death", "死亡时保留物品"}, {"item_lock", "锁定物品"},
+        {"can_place_on", "允许放置在指定方块上"}, {"can_destroy", "允许破坏指定方块"}};
+    private static final String[][] LOCK_MODES = {
+        {"lock_in_inventory", "锁定在物品栏"}, {"lock_in_slot", "锁定在当前格子"}};
+
+    private static class JFrame {
+        final char type; final String key; // key：打开这一层时对应的键名
+        final Set<String> used = new HashSet<>();
+        String pending = ""; int expect;
+        JFrame(char type, String key) {
+            this.type = type; this.key = key;
+            this.expect = type == '{' ? E_KEY_OR_END : E_VAL_OR_END;
+        }
+        boolean wantsValue() { return expect == E_VALUE || (type == '[' && expect == E_VAL_OR_END); }
+    }
+
+    private static String bare(String k) { return k.startsWith("minecraft:") ? k.substring(10) : k; }
+
+    /** 某一层对象里还能填写的键。 */
+    private static List<String[]> keysFor(JFrame f, int depth) {
+        List<String[]> out = new ArrayList<>();
+        if (depth == 1) {
+            for (String[] c : COMPONENTS) if (!f.used.contains("minecraft:" + c[0]) && !f.used.contains(c[0])) out.add(new String[]{"minecraft:" + c[0], c[1]});
+        } else {
+            String comp = bare(f.key);
+            String k = null, d = null;
+            if (comp.equals("can_place_on") || comp.equals("can_destroy")) { k = "blocks"; d = "方块 ID 列表"; }
+            else if (comp.equals("item_lock")) { k = "mode"; d = "锁定模式"; }
+            if (k != null && !f.used.contains(k)) out.add(new String[]{k, d});
+        }
+        return out;
+    }
+
     private void jsonProgress(Tok cur, Result r) {
         String s = cur.s;
-        int at = cur.start + s.length();
+        int base = cur.start;
+        int at = base + s.length();
         if (s.isEmpty()) {
             r.hint = "输入 { 开始逐层填写物品组件";
             r.list.add(new Sug("{", "开始 JSON 组件对象", "{", false, at));
             return;
         }
-        if (s.equals("{")) {
-            r.hint = "选择组件名称（也可以继续手动输入）";
-            r.list.add(new Sug("minecraft:keep_on_death", "死亡时保留物品", "\"minecraft:keep_on_death\":", false, at));
-            r.list.add(new Sug("minecraft:item_lock", "锁定物品", "\"minecraft:item_lock\":", false, at));
-            r.list.add(new Sug("minecraft:can_place_on", "允许放置在指定方块上", "\"minecraft:can_place_on\":", false, at));
-            r.list.add(new Sug("minecraft:can_destroy", "允许破坏指定方块", "\"minecraft:can_destroy\":", false, at));
-            r.list.add(new Sug("}", "结束组件对象", "}", false, at));
+        Deque<JFrame> st = new ArrayDeque<>();
+        boolean bad = false, done = false;
+        int strFrom = -1; StringBuilder str = null; // 未结束的字符串
+        for (int i = 0; i < s.length() && !bad; i++) {
+            char c = s.charAt(i);
+            if (str != null) {
+                if (c == '\\' && i + 1 < s.length()) { str.append(s.charAt(++i)); continue; }
+                if (c != '"') { str.append(c); continue; }
+                String val = str.toString(); str = null; strFrom = -1;
+                JFrame top = st.peek();
+                if (top == null) { bad = true; break; }
+                if (top.type == '{' && (top.expect == E_KEY_OR_END || top.expect == E_KEY)) {
+                    top.pending = val; top.used.add(val); top.expect = E_COLON;
+                } else if (top.wantsValue()) top.expect = E_AFTER;
+                else bad = true;
+                continue;
+            }
+            if (Character.isWhitespace(c)) continue;
+            JFrame top = st.peek();
+            if (c == '"') { str = new StringBuilder(); strFrom = base + i; continue; }
+            if (c == '{' || c == '[') {
+                if (top == null) { if (c == '{' && !done && i == 0) st.push(new JFrame('{', "")); else bad = true; }
+                else if (top.wantsValue()) st.push(new JFrame(c, top.type == '{' ? top.pending : top.key));
+                else bad = true;
+                continue;
+            }
+            if (c == '}' || c == ']') {
+                if (top == null || top.type != (c == '}' ? '{' : '[')
+                        || !(top.expect == E_AFTER || (top.type == '{' ? top.expect == E_KEY_OR_END : top.expect == E_VAL_OR_END))) { bad = true; continue; }
+                st.pop();
+                JFrame up = st.peek();
+                if (up == null) done = true; else up.expect = E_AFTER;
+                continue;
+            }
+            if (c == ',') {
+                if (top == null || top.expect != E_AFTER) { bad = true; continue; }
+                top.expect = top.type == '{' ? E_KEY : E_VALUE;
+                continue;
+            }
+            if (c == ':') {
+                if (top == null || top.type != '{' || top.expect != E_COLON) { bad = true; continue; }
+                top.expect = E_VALUE;
+                continue;
+            }
+            // 数字、true/false 等普通值
+            if (top != null && top.wantsValue()) {
+                while (i + 1 < s.length() && ",}] \t".indexOf(s.charAt(i + 1)) < 0) i++;
+                top.expect = E_AFTER;
+            } else bad = true;
+        }
+        if (bad) { r.hint = "JSON 格式有误：请检查括号、逗号和冒号"; return; }
+        if (done && st.isEmpty() && str == null) {
+            jsonDone = true;
+            r.hint = "组件 JSON 已完整，可以复制";
             return;
         }
-        if (s.endsWith("\":")) {
-            if (s.contains("keep_on_death")) {
-                r.hint = "继续输入 keep_on_death 的组件对象";
-                r.list.add(new Sug("{", "开始组件对象", "{", false, at));
-            } else if (s.contains("item_lock")) {
-                r.hint = "继续输入 item_lock 的组件对象";
-                r.list.add(new Sug("{", "开始锁定设置", "{", false, at));
-            } else if (s.contains("can_place_on") || s.contains("can_destroy")) {
-                r.hint = "继续输入方块限制对象";
-                r.list.add(new Sug("{", "开始方块限制", "{", false, at));
+        JFrame top = st.peek();
+        int depth = st.size();
+        if (top == null) { r.hint = "JSON 格式有误：请以 { 开头"; return; }
+
+        // 正在输入一个未结束的字符串：按已输入内容过滤
+        if (str != null) {
+            String part = str.toString();
+            if (top.type == '[' && bare(top.key).equals("blocks") && top.wantsValue()) {
+                r.hint = "选择方块 ID（只匹配开头；也可以手动输入）";
+                blockChoices(r, part, strFrom);
+            } else if (top.type == '{' && (top.expect == E_KEY_OR_END || top.expect == E_KEY)) {
+                r.hint = "选择名称";
+                for (String[] k : keysFor(top, depth))
+                    if (k[0].startsWith(part) || bare(k[0]).startsWith(part))
+                        r.list.add(new Sug(k[0], k[1], "\"" + k[0] + "\":", false, strFrom));
+            } else if (top.type == '{' && top.wantsValue() && bare(top.pending).equals("mode")) {
+                r.hint = "选择锁定方式";
+                for (String[] m : LOCK_MODES) if (m[0].startsWith(part)) r.list.add(new Sug(m[0], m[1], "\"" + m[0] + "\"", false, strFrom));
+            } else r.hint = "正在输入文字";
+            return;
+        }
+
+        if (top.type == '[') {
+            if (top.wantsValue()) {
+                r.hint = "选择方块 ID；也可以直接手动输入";
+                blockChoices(r, "", at);
+                if (top.expect == E_VAL_OR_END) r.list.add(new Sug("]", "结束方块列表", "]", false, at));
+            } else { // E_AFTER
+                r.hint = "方块 ID 已输入；继续添加或结束列表";
+                r.list.add(new Sug(",", "添加另一个方块", ",", false, at));
+                r.list.add(new Sug("]", "结束方块列表", "]", false, at));
             }
             return;
         }
-        if (s.endsWith("{") && s.contains("item_lock")) {
-            r.hint = "选择锁定模式";
-            r.list.add(new Sug("mode", "锁定模式", "\"mode\":", false, at));
-            r.list.add(new Sug("}", "结束对象", "}", false, at));
-            return;
-        }
-        if (s.endsWith("\"mode\":")) {
-            r.hint = "选择锁定方式";
-            r.list.add(new Sug("lock_in_inventory", "锁定在物品栏", "\"lock_in_inventory\"", false, at));
-            r.list.add(new Sug("lock_in_slot", "锁定在当前格子", "\"lock_in_slot\"", false, at));
-            return;
-        }
-        if (s.endsWith("{") && (s.contains("can_place_on") || s.contains("can_destroy"))) {
-            r.hint = "选择 blocks 列表";
-            r.list.add(new Sug("blocks", "方块 ID 列表", "\"blocks\":", false, at));
-            r.list.add(new Sug("}", "结束对象", "}", false, at));
-            return;
-        }
-        if (s.endsWith("\"blocks\":")) {
-            r.hint = "输入 [ 开始方块 ID 列表";
-            r.list.add(new Sug("[", "开始数组", "[", false, at));
-            return;
-        }
-        if (s.endsWith("[")) {
-            r.hint = "输入方块 ID；也可以直接手动输入";
-            List<String[]> blocks = dict.get("block");
-            if (blocks != null) {
-                List<String[]> sorted = new ArrayList<>(blocks);
-                sorted.sort(Comparator.comparing(x -> x[0]));
-                for (String[] block : sorted) {
-                    r.list.add(new Sug(block[1], block[0], "\"" + block[0] + "\"", false, at));
-                }
+        switch (top.expect) {
+            case E_KEY_OR_END: case E_KEY: {
+                List<String[]> keys = keysFor(top, depth);
+                r.hint = depth == 1 ? "选择组件名称（也可以继续手动输入）" : "选择 " + bare(top.key) + " 的字段";
+                for (String[] k : keys) r.list.add(new Sug(k[0], k[1], "\"" + k[0] + "\":", false, at));
+                if (top.expect == E_KEY_OR_END) r.list.add(new Sug("}", "结束当前对象", "}", false, at));
+                if (keys.isEmpty() && top.expect == E_KEY) r.hint = "没有更多可填写的字段";
+                break;
             }
-            r.list.add(new Sug("]", "结束方块列表", "]", false, at));
-            return;
+            case E_COLON:
+                r.hint = "输入冒号 :";
+                r.list.add(new Sug(":", "键值分隔符", ":", false, at));
+                break;
+            case E_VALUE: {
+                String key = bare(top.pending);
+                if (key.equals("blocks")) { r.hint = "输入 [ 开始方块 ID 列表"; r.list.add(new Sug("[", "开始数组", "[", false, at)); }
+                else if (key.equals("mode")) {
+                    r.hint = "选择锁定方式";
+                    for (String[] m : LOCK_MODES) r.list.add(new Sug(m[0], m[1], "\"" + m[0] + "\"", false, at));
+                } else { r.hint = "输入 { 开始 " + key + " 对象"; r.list.add(new Sug("{", "开始对象", "{", false, at)); }
+                break;
+            }
+            default: { // E_AFTER
+                boolean more = !keysFor(top, depth).isEmpty();
+                r.hint = "已填写完毕；" + (more ? "可输入逗号添加下一项，或" : "") + "结束当前对象";
+                if (more) r.list.add(new Sug(",", "添加下一项", ",", false, at));
+                r.list.add(new Sug("}", "结束当前对象", "}", false, at));
+            }
         }
-        if (s.endsWith("\"lock_in_inventory\"") || s.endsWith("\"lock_in_slot\"")) {
-            r.hint = "结束 item_lock 对象";
-            r.list.add(new Sug("}", "结束 item_lock", "}", false, at));
-            return;
-        }
-        if (s.contains("keep_on_death") && s.endsWith("{")) {
-            r.hint = "结束 keep_on_death 对象";
-            r.list.add(new Sug("}", "结束组件对象", "}", false, at));
-            return;
-        }
-        if (s.contains("\"blocks\":[") && s.endsWith("\"")) {
-            r.hint = "方块 ID 已输入；继续添加或结束数组";
-            r.list.add(new Sug("]", "结束方块列表", "]", false, at));
-            r.list.add(new Sug(",", "添加另一个方块", ",", false, at));
-            return;
-        }
-        if (s.endsWith("]") && s.contains("\"blocks\":[")) {
-            r.hint = "结束方块限制对象";
-            r.list.add(new Sug("}", "结束组件对象", "}", false, at));
-            return;
-        }
-        if (s.endsWith("}")) {
-            r.hint = "组件已填写；可输入逗号添加下一个组件，或结束";
-            r.list.add(new Sug(",", "添加下一个组件", ",", false, at));
-            r.list.add(new Sug("}", "结束 JSON 对象", "}", false, at));
+    }
+
+    /** 方块 ID 候选：只匹配开头。from 是替换起点（字符串引号处或光标处）。 */
+    private void blockChoices(Result r, String part, int from) {
+        List<String[]> blocks = dict.get("block");
+        if (blocks == null) return;
+        String k = part.toLowerCase(Locale.ROOT);
+        if (k.startsWith("minecraft:")) k = k.substring(10);
+        boolean latin = isAscii(part);
+        List<String[]> sorted = new ArrayList<>(blocks);
+        sorted.sort(Comparator.comparing(x -> x[0]));
+        for (String[] b : sorted) {
+            boolean hit = k.isEmpty() || (latin ? b[0].startsWith(k) : b[1].contains(part));
+            if (!hit) continue;
+            Sug sug = new Sug(b[1], b[0], "\"" + b[0] + "\"", false, from);
+            sug.icon = b[0];
+            r.list.add(sug);
         }
     }
 
@@ -413,25 +522,40 @@ public class Cmd {
         if (!cur.s.isEmpty()) r.list.add(new Sug(cur.s, d, cur.s, true, cur.start));
     }
 
+    /**
+     * 英文输入：只列出以输入内容开头的 ID（输入 p 不会再出现 apple）；输入 2 个以上字母时，
+     * 也支持单词首字母缩写（如 ds → diamond_sword），但第一个字母必须相同。
+     * 中文输入：名称以它开头的排前面，其次是名称里包含它的。
+     */
     private void search(String kind, String q, int from, boolean space, Result r) {
         List<String[]> l = dict.get(kind);
         if (l == null) return;
-        String k = q.toLowerCase().replace("minecraft:", "");
-        List<Sug> later = new ArrayList<>();
-        List<String[]> primary = new ArrayList<>(), initials = new ArrayList<>(), laterRows = new ArrayList<>();
-        for (String[] e : l) {
-            String id = e[0].toLowerCase(Locale.ROOT);
-            String abbr = initials(e[0]);
-            if (id.startsWith(k) || e[1].startsWith(q)) primary.add(e);
-            else if (!k.isEmpty() && abbr.startsWith(k)) initials.add(e);
-            else if (id.contains(k) || e[1].contains(q)) laterRows.add(e);
+        String k = q.toLowerCase(Locale.ROOT);
+        String namespace = "";
+        if (k.startsWith("minecraft:")) { namespace = "minecraft:"; k = k.substring(10); }
+        boolean latin = isAscii(q);
+        List<String[]> primary = new ArrayList<>(), abbr = new ArrayList<>(), contains = new ArrayList<>();
+        synchronized (this) {
+            for (String[] e : l) {
+                String id = e[0].toLowerCase(Locale.ROOT);
+                if (k.isEmpty() || id.startsWith(k) || (!latin && e[1].startsWith(q))) primary.add(e);
+                else if (latin) {
+                    if (k.length() >= 2 && id.charAt(0) == k.charAt(0) && initials(e[0]).startsWith(k)) abbr.add(e);
+                } else if (e[1].contains(q)) contains.add(e);
+            }
         }
         Comparator<String[]> byId = Comparator.comparing(a -> a[0].toLowerCase(Locale.ROOT));
-        primary.sort(byId); initials.sort(byId); laterRows.sort(byId);
-        String namespace = q.toLowerCase(Locale.ROOT).startsWith("minecraft:") ? "minecraft:" : "";
-        for (String[] e : primary) r.list.add(new Sug(e[1], e[0], namespace + e[0], space, from));
-        for (String[] e : initials) r.list.add(new Sug(e[1], e[0] + " · 首字母匹配", namespace + e[0], space, from));
-        for (String[] e : laterRows) r.list.add(new Sug(e[1], e[0], namespace + e[0], space, from));
+        primary.sort(byId); abbr.sort(byId); contains.sort(byId);
+        boolean icons = kind.equals("item") || kind.equals("block");
+        for (String[] e : primary) addSug(r, icons, e[1], e[0], namespace + e[0], space, from, e[0]);
+        for (String[] e : abbr) addSug(r, icons, e[1], e[0] + " · 首字母匹配", namespace + e[0], space, from, e[0]);
+        for (String[] e : contains) addSug(r, icons, e[1], e[0], namespace + e[0], space, from, e[0]);
+    }
+
+    private static void addSug(Result r, boolean icons, String label, String desc, String insert, boolean space, int from, String id) {
+        Sug s = new Sug(label, desc, insert, space, from);
+        if (icons) s.icon = id;
+        r.list.add(s);
     }
 
     private static final String[][] SELECTORS = {

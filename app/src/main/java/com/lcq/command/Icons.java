@@ -1,0 +1,96 @@
+package com.lcq.command;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** 物品/方块图标：内存缓存 → 磁盘缓存 → 联网下载。下载失败时不显示图标，不影响输入。 */
+public class Icons {
+    private static final LruCache<String, Bitmap> MEM = new LruCache<>(500);
+    private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();      // 确认没有这个图标
+    private static final Map<String, Long> RETRY_AT = new ConcurrentHashMap<>();   // 网络失败，稍后重试
+    private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** 立即返回已有图标；没有则在后台加载，加载完成后在主线程调用 onLoaded。 */
+    static Bitmap get(Context c, final String id, final Runnable onLoaded) {
+        Bitmap b = MEM.get(id);
+        if (b != null) return b;
+        if (MISSING.contains(id)) return null;
+        Long retry = RETRY_AT.get(id);
+        if (retry != null && System.currentTimeMillis() < retry) return null;
+        if (!LOADING.add(id)) return null;
+        final Context app = c.getApplicationContext();
+        POOL.execute(new Runnable() {
+            public void run() {
+                Bitmap r = null;
+                try { r = load(app, id); } catch (Throwable ignored) { }
+                if (r != null) { MEM.put(id, r); RETRY_AT.remove(id); }
+                LOADING.remove(id);
+                if (r != null && onLoaded != null) MAIN.post(onLoaded);
+            }
+        });
+        return null;
+    }
+
+    private static Bitmap load(Context app, String id) {
+        File dir = new File(app.getCacheDir(), "icons");
+        File f = new File(dir, id + ".png");
+        if (f.exists()) {
+            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
+            if (b != null) return b;
+        }
+        List<String> rel = new ArrayList<>();
+        String p = Online.ICON_PATH.get(id);
+        if (p != null) rel.add(p + ".png");
+        rel.add("textures/items/" + id + ".png");
+        rel.add("textures/blocks/" + id + ".png");
+
+        boolean netError = false;
+        byte[] data = null;
+        for (String r : rel) {
+            for (String base : Online.BASES) {
+                Online.Net.Res res = Online.Net.get(base + r, 2 * 1024 * 1024);
+                if (res.data != null) { data = res.data; break; }
+                if (res.error) netError = true;
+                else break; // 404：这个镜像上没有，换下一个路径，不必再试另一个镜像
+            }
+            if (data != null) break;
+        }
+        if (data == null) { // 最后备选：Minecraft Wiki 的物品图标
+            StringBuilder title = new StringBuilder("Invicon");
+            for (String w : id.split("_")) {
+                if (w.isEmpty()) continue;
+                title.append('_').append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+            }
+            Online.Net.Res res = Online.Net.get("https://minecraft.wiki/w/Special:FilePath/" + title + ".png", 1024 * 1024);
+            if (res.data != null) data = res.data; else if (res.error) netError = true;
+        }
+        if (data == null) {
+            if (netError) RETRY_AT.put(id, System.currentTimeMillis() + 30000L);
+            else MISSING.add(id);
+            return null;
+        }
+        Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length);
+        if (b == null) { MISSING.add(id); return null; }
+        try {
+            if (!dir.exists()) dir.mkdirs();
+            FileOutputStream out = new FileOutputStream(f);
+            try { out.write(data); } finally { out.close(); }
+        } catch (Exception ignored) { }
+        return b;
+    }
+}

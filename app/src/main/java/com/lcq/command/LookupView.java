@@ -10,6 +10,9 @@ import java.util.*;
 /** 指令查询：边输入边给出下一步可选项。 */
 public class LookupView extends LinearLayout {
     private static Cmd engine;
+    private static Runnable dataHook; // 联网数据到达后刷新当前界面
+    private Runnable myHook;
+    private boolean iconNotifyQueued;
     private final EditText input;
     private final TextView hint;
     private final TextView syntax;
@@ -22,6 +25,9 @@ public class LookupView extends LinearLayout {
             Cmd e = new Cmd();
             e.loadCommands(asset(c, "commands.txt")); e.loadDict(asset(c, "dict.txt"));
             engine = e;
+            Online.start(c, e, new Runnable() {
+                public void run() { Runnable h = dataHook; if (h != null) h.run(); }
+            });
         }
         return engine;
     }
@@ -79,13 +85,36 @@ public class LookupView extends LinearLayout {
             public View getView(int i, View old, ViewGroup parent) {
                 LinearLayout v = (LinearLayout) old;
                 if (v == null) {
-                    v = Ui.column(c);
-                    v.setPadding(Ui.dp(c, 8), Ui.dp(c, 8), Ui.dp(c, 8), Ui.dp(c, 8));
-                    v.addView(Ui.text(c, "", 15, Ui.TEXT));
-                    v.addView(Ui.text(c, "", 12, Ui.SUB));
+                    v = new LinearLayout(c);
+                    v.setOrientation(LinearLayout.HORIZONTAL);
+                    v.setGravity(Gravity.CENTER_VERTICAL);
+                    v.setPadding(Ui.dp(c, 8), Ui.dp(c, 6), Ui.dp(c, 8), Ui.dp(c, 6));
+                    ImageView iv = new ImageView(c);
+                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    v.addView(iv, Ui.margins(c, Ui.dp(c, 36), Ui.dp(c, 36), 0, 0, 10, 0));
+                    LinearLayout col = Ui.column(c);
+                    col.addView(Ui.text(c, "", 15, Ui.TEXT));
+                    col.addView(Ui.text(c, "", 12, Ui.SUB));
+                    v.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
                 }
-                ((TextView) v.getChildAt(0)).setText(items.get(i).label);
-                ((TextView) v.getChildAt(1)).setText(items.get(i).desc);
+                Cmd.Sug s = items.get(i);
+                ImageView iv = (ImageView) v.getChildAt(0);
+                LinearLayout col = (LinearLayout) v.getChildAt(1);
+                ((TextView) col.getChildAt(0)).setText(s.label);
+                ((TextView) col.getChildAt(1)).setText(s.desc);
+                if (s.icon == null) {
+                    iv.setVisibility(View.GONE);
+                } else {
+                    iv.setVisibility(View.VISIBLE);
+                    android.graphics.Bitmap bm = Icons.get(c, s.icon, new Runnable() {
+                        public void run() { iconLoaded(); }
+                    });
+                    if (bm != null) {
+                        android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(c.getResources(), bm);
+                        d.setFilterBitmap(false); // 像素图标放大时保持清晰
+                        iv.setImageDrawable(d);
+                    } else iv.setImageDrawable(null);
+                }
                 return v;
             }
         };
@@ -110,7 +139,28 @@ public class LookupView extends LinearLayout {
             public void afterTextChanged(Editable s) { input.post(() -> refresh()); }
         });
         input.setOnClickListener(v -> refresh());
+        myHook = new Runnable() { public void run() { refresh(); } };
+        dataHook = myHook;
         refresh();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (dataHook == myHook) dataHook = null;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        dataHook = myHook;
+    }
+
+    /** 图标下载完成：合并短时间内的多次通知，避免列表频繁刷新。 */
+    private void iconLoaded() {
+        if (iconNotifyQueued) return;
+        iconNotifyQueued = true;
+        postDelayed(new Runnable() {
+            public void run() { iconNotifyQueued = false; adapter.notifyDataSetChanged(); }
+        }, 120);
     }
 
     private static LayoutParams weightGap(Context c) {
