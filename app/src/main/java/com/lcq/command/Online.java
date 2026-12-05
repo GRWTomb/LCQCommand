@@ -50,11 +50,21 @@ public class Online {
                     if (lang == null) return;
                     final Map<String, String> items = new HashMap<>();
                     final Map<String, String> blocks = new HashMap<>();
-                    parseLang(lang, items, blocks);
+                    final Map<String, String> entities = new HashMap<>();
+                    final Map<String, String> effects = new HashMap<>();
+                    final Map<String, String> enchantments = new HashMap<>();
+                    final Map<String, String> sounds = new HashMap<>();
+                    final Map<String, String> particles = new HashMap<>();
+                    parseLang(lang, items, blocks, entities, effects, enchantments, sounds, particles);
                     MAIN.post(new Runnable() {
                         public void run() {
                             engine.mergeDict("item", items);
                             engine.mergeDict("block", blocks);
+                            engine.mergeDict("entity", entities);
+                            engine.mergeDict("effect", effects);
+                            engine.mergeDict("enchant", enchantments);
+                            engine.mergeDict("sound", sounds);
+                            engine.mergeDict("particle", particles);
                             if (changed != null) changed.run();
                         }
                     });
@@ -63,8 +73,15 @@ public class Online {
         }, "LCQ-online").start();
     }
 
-    /** zh_CN.lang：每行 key=中文名，item.xxx.name / tile.xxx.name。 */
-    static void parseLang(String text, Map<String, String> items, Map<String, String> blocks) {
+    /** zh_CN.lang：每行 key=中文名，item.xxx.name / tile.xxx.name / entity.xxx.name 等。 */
+    static void parseLang(String text,
+                          Map<String, String> items,
+                          Map<String, String> blocks,
+                          Map<String, String> entities,
+                          Map<String, String> effects,
+                          Map<String, String> enchantments,
+                          Map<String, String> sounds,
+                          Map<String, String> particles) {
         for (String line : text.split("\n")) {
             line = line.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
@@ -77,13 +94,16 @@ public class Online {
             val = val.trim();
             if (val.isEmpty() || !key.endsWith(".name")) continue;
             key = key.substring(0, key.length() - 5);
-            boolean item = key.startsWith("item."), tile = key.startsWith("tile.");
-            if (!item && !tile) continue;
-            String id = key.substring(5);
+            String id = key.substring(key.indexOf('.') + 1);
             if (id.startsWith("minecraft:")) id = id.substring(10);
             if (!id.matches("[a-z0-9_]+")) continue;  // 带变体后缀的条目跳过
-            items.put(id, val);
-            if (tile) blocks.put(id, val);
+            if (key.startsWith("item.")) items.put(id, val);
+            else if (key.startsWith("tile.")) { items.put(id, val); blocks.put(id, val); }
+            else if (key.startsWith("entity.")) entities.put(id, val);
+            else if (key.startsWith("effect.")) effects.put(id, val);
+            else if (key.startsWith("enchantment.")) enchantments.put(id, val);
+            else if (key.startsWith("sound.")) sounds.put(id, val);
+            else if (key.startsWith("particle.")) particles.put(id, val);
         }
     }
 

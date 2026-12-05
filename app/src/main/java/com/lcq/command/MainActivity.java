@@ -3,11 +3,15 @@ package com.lcq.command;
 import android.Manifest;
 import android.animation.*;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
@@ -175,9 +179,64 @@ public class MainActivity extends Activity {
         l.addView(Ui.text(this, "感谢您的支持！赞助完全自愿，不赞助也可以使用全部功能。", 14, Ui.TEXT), Ui.margins(this, -1, -2, 0, 14, 0, 14));
         ImageView qr = new ImageView(this);
         qr.setAdjustViewBounds(true);
+        qr.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         qr.setImageResource(R.drawable.donate);
+        qr.setClickable(true);
+        qr.setLongClickable(true);
+        // 点击放大预览，可保存
+        qr.setOnClickListener(v -> showDonateZoom());
+        // 长按直接跳转微信自动扫
+        qr.setOnLongClickListener(v -> {
+            openWeChatScan();
+            return true;
+        });
         l.addView(qr, Ui.lp(-1, -2));
         page(scroll(l), false, this::showMore);
+    }
+
+    /** 放大预览赞助码，并提供保存按钮。 */
+    private void showDonateZoom() {
+        Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        root.setBackgroundColor(0xFF000000);
+        ImageView big = new ImageView(this);
+        big.setAdjustViewBounds(true);
+        big.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        big.setImageResource(R.drawable.donate);
+        root.addView(big, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Button save = Ui.button(this, "保存图片", true, () -> saveDonateImage());
+        Button close = Ui.button(this, "关闭", false, d::dismiss);
+        LinearLayout bar = Ui.row(this);
+        bar.addView(save, Ui.weight());
+        bar.addView(close, Ui.weight());
+        root.addView(bar, Ui.margins(this, 24, 24, 24, 24));
+        d.setContentView(root);
+        d.show();
+    }
+
+    /** 将赞助图片保存到系统相册。 */
+    private void saveDonateImage() {
+        try {
+            Bitmap b = BitmapFactory.decodeResource(getResources(), R.drawable.donate);
+            String title = "LCQCommand赞助码_" + System.currentTimeMillis() + ".jpg";
+            MediaStore.Images.Media.insertImage(getContentResolver(), b, title, "LCQCommand 赞助二维码");
+            Ui.toast(this, "已保存到相册");
+        } catch (Exception e) {
+            Ui.toast(this, "保存失败：" + e.getMessage());
+        }
+    }
+
+    /** 长按后尝试打开微信扫一扫。 */
+    private void openWeChatScan() {
+        try {
+            // 微信扫一扫通用深链
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("weixin://scanqrcode")));
+        } catch (Exception e) {
+            Ui.toast(this, "未检测到微信或无法打开扫一扫，请先安装微信");
+        }
     }
 
     private void slider(LinearLayout l, String name, String key, int min, int max, int now, String unit) {

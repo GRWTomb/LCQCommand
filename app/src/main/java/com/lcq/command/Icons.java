@@ -55,9 +55,19 @@ public class Icons {
         }
         List<String> rel = new ArrayList<>();
         String p = Online.ICON_PATH.get(id);
-        if (p != null) rel.add(p + ".png");
+        if (p != null) {
+            rel.add(p + ".png");
+            // 兼容 textures 里只写了文件名不含目录的情况
+            String only = p.substring(p.lastIndexOf('/') + 1);
+            rel.add("textures/items/" + only + ".png");
+            rel.add("textures/blocks/" + only + ".png");
+        }
         rel.add("textures/items/" + id + ".png");
         rel.add("textures/blocks/" + id + ".png");
+        rel.add("textures/item/" + id + ".png");
+        rel.add("textures/block/" + id + ".png");
+        rel.add("items/" + id + ".png");
+        rel.add("blocks/" + id + ".png");
 
         boolean netError = false;
         byte[] data = null;

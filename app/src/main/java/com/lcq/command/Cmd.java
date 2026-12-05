@@ -100,7 +100,6 @@ public class Cmd {
         String raw = input == null ? "" : input.trim();
         if (raw.startsWith("/")) raw = raw.substring(1);
         if (raw.isEmpty()) {
-            out.add(new SyntaxPart("输入指令根", 1));
             return out;
         }
         List<Tok> tokens = tokenize(raw, 0);

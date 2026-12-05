@@ -113,7 +113,11 @@ public class LookupView extends LinearLayout {
                         android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(c.getResources(), bm);
                         d.setFilterBitmap(false); // 像素图标放大时保持清晰
                         iv.setImageDrawable(d);
-                    } else iv.setImageDrawable(null);
+                    } else {
+                        // 联网/缓存中还没有图标时，用占位符代替，避免列表留白
+                        iv.setImageResource(android.R.drawable.ic_menu_info_details);
+                        iv.setColorFilter(0xFFB0BEC5);
+                    }
                 }
                 return v;
             }
