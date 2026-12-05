@@ -2,8 +2,8 @@ name: Build APK
 
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -11,9 +11,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: 解压项目
-        run: unzip -o LCQCommand.zip -d project
 
       - name: 设置 Java 17
         uses: actions/setup-java@v4
@@ -23,6 +20,12 @@ jobs:
 
       - name: 设置 Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          api-level: 34
+          build-tools: 34.0.0
+
+      - name: 解压项目
+        run: unzip -o LCQCommand.zip -d project
 
       - name: 构建 APK
         run: |
@@ -35,11 +38,4 @@ jobs:
         with:
           name: app-release
           path: project/app/build/outputs/apk/release/app-release.apk
-
-      - name: 创建发布
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: project/app/build/outputs/apk/release/app-release.apk
-          tag_name: ${{ github.ref_name }}
-          generate_release_notes: true
+          retention-days: 30
