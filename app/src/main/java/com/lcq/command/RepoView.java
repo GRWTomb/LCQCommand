@@ -400,7 +400,7 @@ public class RepoView extends FrameLayout {
         LinearLayout chips = Ui.row(c);
         for (String tag : e.tags) {
             chips.addView(tagChip(tag, () -> {
-                e.tags.remove(t);
+                e.tags.remove(tag);
                 rebuildChips(chips, e.tags);
             }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
         }
@@ -455,7 +455,7 @@ public class RepoView extends FrameLayout {
         LinearLayout gChips = Ui.row(c);
         for (String tag : g.tags) {
             gChips.addView(tagChip(tag, () -> {
-                g.tags.remove(t);
+                g.tags.remove(tag);
                 rebuildChips(gChips, g.tags);
             }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
         }
