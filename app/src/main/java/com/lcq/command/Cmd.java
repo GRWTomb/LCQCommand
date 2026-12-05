@@ -28,6 +28,8 @@ public class Cmd {
         String name, type, arg = ""; boolean optional, literal;
     }
 
+    public final Map<String, String> names = new LinkedHashMap<>();
+
     /** 常见 literal 子命令的中文含义，避免只显示“子命令”四个字。 */
     private static final Map<String, String> LIT_CN = new LinkedHashMap<>();
     static {
