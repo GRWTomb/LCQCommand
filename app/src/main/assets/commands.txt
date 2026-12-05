@@ -1,0 +1,209 @@
+@@help|查看帮助
+?<页码:int>
+@@?|查看帮助
+?<页码:int>
+@@give|给予物品
+<目标:sel> <物品:item> ?<数量:int:1,16,64> ?<特殊值:int:0> ?<NBT组件:json>
+@@clear|清除物品
+-
+<目标:sel> ?<物品:item> ?<特殊值:int:-1,0> ?<最大数量:int>
+@@tp|传送
+<目的坐标:pos> ?<水平朝向:float:0,90,180> ?<俯仰:float:0>
+<目标实体:sel>
+<目标:sel> <目的坐标:pos> ?<水平朝向:float:0,90> ?<俯仰:float:0>
+<目标:sel> <目的实体:sel>
+@@teleport|传送
+<目的坐标:pos>
+<目标:sel> <目的坐标:pos>
+<目标:sel> <目的实体:sel>
+@@summon|生成实体
+<实体:entity> ?<坐标:pos> ?<名称:text>
+@@kill|清除实体
+?<目标:sel>
+@@setblock|放置方块
+<坐标:pos> <方块:block> ?<方块状态:state> ?<处理方式:enum:replace=替换,destroy=破坏,keep=仅空气处>
+@@fill|填充区域
+<起点:pos> <终点:pos> <方块:block> ?<处理方式:enum:replace=替换,destroy=破坏,hollow=空心,outline=仅外框,keep=仅空气处>
+<起点:pos> <终点:pos> <方块:block> replace <被替换方块:block>
+<起点:pos> <终点:pos> <方块:block> <方块状态:state> ?<处理方式:enum:replace=替换,destroy=破坏,hollow=空心,outline=仅外框,keep=仅空气处>
+@@clone|复制区域
+<起点:pos> <终点:pos> <目标位置:pos> ?<遮罩:enum:replace=全部,masked=忽略空气> ?<模式:enum:normal=普通,force=强制,move=移动>
+@@effect|状态效果
+<目标:sel> <效果:effect> ?<秒数:int:30,600,999999> ?<等级:int:0,1,255> ?<隐藏粒子:bool>
+<目标:sel> clear ?<效果:effect>
+@@enchant|附魔
+<目标:sel> <魔咒:enchant> ?<等级:int:1,3,5>
+@@gamemode|游戏模式
+<模式:enum:survival=生存,creative=创造,adventure=冒险,spectator=旁观,default=默认> ?<目标:sel>
+@@gamerule|游戏规则
+<规则:enum:keepinventory=死亡不掉落,commandblockoutput=命令方块提示,sendcommandfeedback=命令反馈,dodaylightcycle=昼夜更替,doweathercycle=天气变化,domobspawning=生物生成,domobloot=生物掉落,dotiledrops=方块掉落,doentitydrops=实体掉落,dofiretick=火焰蔓延,mobgriefing=生物破坏,pvp=玩家伤害,showcoordinates=显示坐标,tntexplodes=TNT爆炸,doimmediaterespawn=立即重生,falldamage=摔落伤害,firedamage=火焰伤害,drowningdamage=溺水伤害,freezedamage=冰冻伤害,naturalregeneration=自然回血,showdeathmessages=死亡消息,showtags=显示物品标签,doinsomnia=幻翼生成,respawnblocksexplode=重生方块爆炸,showbordereffect=边界粒子> ?<值:bool>
+<规则:enum:randomtickspeed=随机刻速度,functioncommandlimit=函数指令上限,maxcommandchainlength=命令链长度,spawnradius=出生半径,playerssleepingpercentage=入睡比例> ?<数值:int:0,1,100>
+@@time|时间
+set <时间:enum:day=白天,noon=正午,sunset=日落,night=夜晚,midnight=午夜,sunrise=日出>
+set <时间刻:int:0,6000,18000>
+add <时间刻:int:1000,24000>
+query <类型:enum:daytime=当日时间,gametime=游戏时间,day=天数>
+@@weather|天气
+<天气:enum:clear=晴天,rain=下雨,thunder=雷暴> ?<持续:int:6000,999999>
+query
+@@daylock|锁定白天
+?<锁定:bool>
+@@alwaysday|锁定白天
+?<锁定:bool>
+@@difficulty|难度
+<难度:enum:peaceful=和平,easy=简单,normal=普通,hard=困难>
+@@say|广播消息
+<消息:rest>
+@@me|动作消息
+<消息:rest>
+@@tell|私聊
+<目标:sel> <消息:rest>
+@@msg|私聊
+<目标:sel> <消息:rest>
+@@w|私聊
+<目标:sel> <消息:rest>
+@@tellraw|发送JSON消息
+<目标:sel> <内容:enum:{"rawtext":[{"text":"内容"}]}=文本模板,{"rawtext":[{"selector":"@s"}]}=选择器模板>
+<目标:sel> <JSON内容:text>
+@@title|屏幕标题
+<目标:sel> <位置:enum:title=主标题,subtitle=副标题,actionbar=物品栏上方> <文字:rest>
+<目标:sel> <操作:enum:clear=清除,reset=重置>
+<目标:sel> times <淡入:int:10> <停留:int:70> <淡出:int:20>
+@@titleraw|JSON标题
+<目标:sel> <位置:enum:title=主标题,subtitle=副标题,actionbar=物品栏上方> <JSON内容:text>
+@@playsound|播放声音
+<声音:sound> ?<目标:sel> ?<坐标:pos> ?<音量:float:1> ?<音调:float:1> ?<最小音量:float:0>
+@@stopsound|停止声音
+<目标:sel> ?<声音:sound>
+@@music|音乐
+<操作:enum:play=播放,queue=排队> <曲目:text> ?<音量:float:1> ?<淡入:float:0> ?<循环:enum:play_once=一次,loop=循环>
+stop ?<淡出:float:0>
+volume <音量:float:1>
+@@particle|粒子
+<粒子:particle> ?<坐标:pos>
+@@scoreboard|记分板
+objectives add <名称:text> dummy ?<显示名:text>
+objectives remove <名称:text>
+objectives list
+objectives setdisplay <位置:enum:sidebar=侧边栏,list=玩家列表,belowname=名字下方> ?<名称:text> ?<排序:enum:ascending=升序,descending=降序>
+players <操作:enum:set=设置,add=增加,remove=减少> <目标:sel> <记分项:text> <数值:int:0,1,10>
+players reset <目标:sel> ?<记分项:text>
+players list ?<目标:sel>
+players random <目标:sel> <记分项:text> <最小:int:0> <最大:int:100>
+players test <目标:sel> <记分项:text> <最小:int:0> ?<最大:int>
+players operation <目标:sel> <记分项:text> <运算:enum:+==加,-==减,*==乘,/==除,%==取余,>=<=交换,<=取小,>=取大> <来源:sel> <来源记分项:text>
+@@tag|标签
+<目标:sel> <操作:enum:add=添加,remove=移除> <标签名:text>
+<目标:sel> list
+@@tickingarea|常加载区域
+add <起点:pos> <终点:pos> ?<名称:text> ?<预加载:bool>
+add circle <中心:pos> <半径:int:1,2,4> ?<名称:text> ?<预加载:bool>
+remove <名称:text>
+remove <坐标:pos>
+remove_all
+list ?<范围:enum:all-dimensions=所有维度>
+@@execute|执行指令
+as <目标:sel> <继续:chain>
+at <目标:sel> <继续:chain>
+positioned <坐标:pos> <继续:chain>
+positioned as <目标:sel> <继续:chain>
+rotated <水平:float:0,90> <俯仰:float:0> <继续:chain>
+rotated as <目标:sel> <继续:chain>
+facing <坐标:pos> <继续:chain>
+facing entity <目标:sel> <锚点:enum:eyes=眼睛,feet=脚部> <继续:chain>
+in <维度:enum:overworld=主世界,nether=下界,the_end=末地> <继续:chain>
+align <轴:enum:x=X,y=Y,z=Z,xz=XZ,xyz=XYZ> <继续:chain>
+anchored <锚点:enum:eyes=眼睛,feet=脚部> <继续:chain>
+if entity <目标:sel> <继续:chain>
+unless entity <目标:sel> <继续:chain>
+if block <坐标:pos> <方块:block> <继续:chain>
+unless block <坐标:pos> <方块:block> <继续:chain>
+if score <目标:sel> <记分项:text> matches <范围:text> <继续:chain>
+unless score <目标:sel> <记分项:text> matches <范围:text> <继续:chain>
+if score <目标:sel> <记分项:text> <比较:enum:==等于,<=小于,<==小于等于,>=大于,>==大于等于> <来源:sel> <来源记分项:text> <继续:chain>
+if blocks <起点:pos> <终点:pos> <目标:pos> <模式:enum:all=全部,masked=忽略空气> <继续:chain>
+run <指令:cmd>
+@@testfor|检测实体
+<目标:sel>
+@@testforblock|检测方块
+<坐标:pos> <方块:block>
+@@testforblocks|比较区域
+<起点:pos> <终点:pos> <目标位置:pos> ?<模式:enum:all=全部,masked=忽略空气>
+@@spawnpoint|设置重生点
+?<目标:sel> ?<坐标:pos>
+@@clearspawnpoint|清除重生点
+?<目标:sel>
+@@setworldspawn|世界出生点
+?<坐标:pos>
+@@spreadplayers|分散实体
+<中心X:float:~> <中心Z:float:~> <间距:float:1,5> <最大范围:float:10,100> <目标:sel>
+@@xp|经验
+<数量:int:100,1000> ?<目标:sel>
+<等级:enum:10L=加10级,100L=加100级,-100L=减100级> ?<目标:sel>
+@@damage|造成伤害
+<目标:sel> <数值:int:1,20> ?<类型:enum:entity_attack=实体攻击,fall=摔落,fire=火焰,magic=魔法,void=虚空,lightning=雷击,drowning=溺水,suicide=自杀类型,override=无视护甲>
+@@replaceitem|替换物品
+entity <目标:sel> <槽位:enum:slot.weapon.mainhand=主手,slot.weapon.offhand=副手,slot.armor.head=头盔,slot.armor.chest=胸甲,slot.armor.legs=护腿,slot.armor.feet=靴子,slot.hotbar=快捷栏,slot.inventory=背包,slot.enderchest=末影箱> <格子:int:0> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
+block <坐标:pos> slot.container <格子:int:0> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
+@@structure|结构
+save <名称:text> <起点:pos> <终点:pos>
+load <名称:text> <坐标:pos>
+delete <名称:text>
+@@camerashake|镜头摇晃
+add <目标:sel> ?<强度:float:0.5,2> ?<秒数:float:1,5> ?<类型:enum:positional=位置,rotational=旋转>
+stop ?<目标:sel>
+@@camera|相机视角
+<目标:sel> set <视角:enum:minecraft:first_person=第一人称,minecraft:third_person=第三人称背后,minecraft:third_person_front=第三人称正面,minecraft:free=自由相机>
+<目标:sel> clear
+<目标:sel> fade
+@@inputpermission|操作权限
+set <目标:sel> <权限:enum:camera=视角,movement=移动,jump=跳跃,sneak=潜行> <状态:enum:enabled=允许,disabled=禁止>
+query <目标:sel> <权限:enum:camera=视角,movement=移动>
+@@hud|界面元素
+<目标:sel> <操作:enum:hide=隐藏,reset=重置> ?<元素:enum:all=全部,hotbar=快捷栏,health=生命,hunger=饥饿,armor=护甲,crosshair=准星,paperdoll=纸娃娃,tooltips=提示>
+@@fog|迷雾
+<目标:sel> push <迷雾ID:text> <标识:text>
+<目标:sel> <操作:enum:pop=弹出,remove=移除> <标识:text>
+@@ride|骑乘
+<骑乘者:sel> start_riding <坐骑:sel>
+<骑乘者:sel> stop_riding
+<坐骑:sel> evict_riders
+<坐骑:sel> summon_rider <实体:entity>
+<骑乘者:sel> summon_ride <实体:entity>
+@@playanimation|播放动画
+<目标:sel> <动画:text> ?<下一状态:text> ?<过渡秒数:float:0> ?<停止条件:text> ?<控制器:text>
+@@event|触发实体事件
+entity <目标:sel> <事件:text>
+@@function|运行函数
+<函数名:text>
+@@locate|定位
+structure <结构:enum:village=村庄,stronghold=要塞,mineshaft=废弃矿井,monument=海底神殿,mansion=林地府邸,fortress=下界要塞,bastion_remnant=堡垒遗迹,end_city=末地城,ancient_city=远古城市,pillager_outpost=掠夺者前哨站,temple=神殿,shipwreck=沉船,buried_treasure=埋藏的宝藏,ruined_portal=废弃传送门,trial_chambers=试炼密室>
+biome <生物群系:text>
+@@loot|战利品
+give <目标:sel> loot <战利品表:text>
+spawn <坐标:pos> loot <战利品表:text>
+@@scriptevent|脚本事件
+<消息ID:text> ?<消息:rest>
+@@schedule|计划函数
+on_area_loaded add <起点:pos> <终点:pos> <函数名:text>
+@@dialogue|NPC对话
+open <NPC:sel> <玩家:sel> ?<场景:text>
+change <NPC:sel> <场景:text> ?<玩家:sel>
+@@setmaxplayers|最大人数
+<人数:int:8,30>
+@@op|给予管理员
+<目标:sel>
+@@deop|撤销管理员
+<目标:sel>
+@@kick|踢出玩家
+<目标:sel> ?<原因:rest>
+@@list|玩家列表
+-
+@@mobevent|生物事件
+<事件:text> ?<值:bool>
+@@toggledownfall|切换降雨
+-
+@@connect|连接WebSocket服务器
+<地址:text>
+@@wsserver|连接WebSocket服务器
+<地址:text>
