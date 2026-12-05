@@ -171,7 +171,7 @@ query <目标:sel> <权限:enum:camera=视角,movement=移动>
 <坐骑:sel> summon_rider <实体:entity>
 <骑乘者:sel> summon_ride <实体:entity>
 @@playanimation|播放动画
-<目标:sel> <动画:text> ?<下一状态:text> ?<过渡秒数:float:0> ?<停止条件:text> ?<控制器:text>
+<目标:sel> <动画:animation> ?<下一状态:text> ?<过渡秒数:float:0> ?<停止条件:text> ?<控制器:text>
 @@event|触发实体事件
 entity <目标:sel> <事件:text>
 @@function|运行函数

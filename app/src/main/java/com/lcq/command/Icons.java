@@ -47,10 +47,22 @@ public class Icons {
     }
 
     private static Bitmap load(Context app, String id) {
+        // 1. 先读内置图标（随 APK 打包，安装后即可显示，无需联网下载）
+        try {
+            java.io.InputStream is = app.getAssets().open("builtin_icons/" + id + ".png");
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(is, null, o);
+            try { is.close(); } catch (Exception ignored) {}
+            if (b != null) return b;
+        } catch (Exception ignored) { }
+
         File dir = new File(app.getCacheDir(), "icons");
         File f = new File(dir, id + ".png");
         if (f.exists()) {
-            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
             if (b != null) return b;
         }
         List<String> rel = new ArrayList<>();
@@ -94,7 +106,9 @@ public class Icons {
             else MISSING.add(id);
             return null;
         }
-        Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length);
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+        Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, o);
         if (b == null) { MISSING.add(id); return null; }
         try {
             if (!dir.exists()) dir.mkdirs();

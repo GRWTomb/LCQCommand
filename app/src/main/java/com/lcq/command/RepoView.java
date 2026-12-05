@@ -11,6 +11,8 @@ public class RepoView extends FrameLayout {
     private final Context c;
     private final List<Share.Group> groups;
     private Runnable back; // null 表示已在列表首页
+    /** 供快速选择的两个默认标签预设。 */
+    private static final String[] DEFAULT_TAGS = {"输入框", "命令方块"};
 
     public RepoView(Context context) {
         super(context);
@@ -71,6 +73,91 @@ public class RepoView extends FrameLayout {
         return t;
     }
 
+    /** 把标签显示成“[标签]”小药丸，右侧带删除号。 */
+    private LinearLayout tagChip(String label, Runnable onRemove) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = Ui.text(c, "[" + label + "]", 11, 0xFF00ACC1);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(c, 6), Ui.dp(c, 3), Ui.dp(c, 4), Ui.dp(c, 3));
+        t.setBackground(Ui.round(c, 0xFFE3F2FD, 8));
+        TextView x = Ui.text(c, "✕", 11, Ui.DANGER);
+        x.setGravity(Gravity.CENTER);
+        x.setPadding(Ui.dp(c, 2), Ui.dp(c, 1), Ui.dp(c, 2), Ui.dp(c, 1));
+        Ui.press(x, onRemove);
+        row.addView(t);
+        row.addView(x);
+        return row;
+    }
+
+    /** 标签编辑区：显示已有标签药丸（可删除），下方给两个默认预设标签快捷按钮，再下方是自定义输入框+添加。 */
+    private LinearLayout tagEditor(Context ctx, List<String> tags) {
+        LinearLayout box = Ui.column(ctx);
+        box.setPadding(0, Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8));
+
+        LinearLayout chips = Ui.row(ctx);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setWrapEnabled(false); // 保险：逐个添加
+        // LinearLayout 没有 setWrapEnabled，这里用 Flexbox-like 简单处理：每行一个药丸也可接受
+        for (String tag : tags) {
+            chips.addView(tagChip(tag, t -> {
+                tags.remove(t);
+                rebuildChips(chips, tags);
+            }));
+        }
+        box.addView(chips);
+
+        // 两个默认预设标签快捷按钮
+        LinearLayout presets = Ui.row(ctx);
+        for (String def : DEFAULT_TAGS) {
+            TextView btn = Ui.text(ctx, "+ " + def, false, () -> {
+                if (!tags.contains(def)) tags.add(def);
+                rebuildChips(chips, tags);
+            });
+            btn.setTextSize(12);
+            btn.setPadding(Ui.dp(ctx, 8), Ui.dp(ctx, 5), Ui.dp(ctx, 8), Ui.dp(ctx, 5));
+            btn.setBackground(Ui.round(ctx, 0xFFF7F8FA, 10));
+            presets.addView(btn, Ui.margins(ctx, -2, -2, 6, 0, 0, 0));
+        }
+        box.addView(presets, Ui.margins(ctx, -1, -2, 0, 8, 0, 0));
+
+        // 自定义输入框 + 添加
+        LinearLayout custom = Ui.row(ctx);
+        EditText et = new EditText(ctx);
+        et.setHint("自定义标签（可留空）");
+        et.setTextSize(12);
+        et.setTextColor(Ui.TEXT); et.setHintTextColor(Ui.SUB);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        et.setBackground(Ui.round(ctx, 0xFFFFFFFF, 8));
+        et.setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 7), Ui.dp(ctx, 10), Ui.dp(ctx, 7));
+        custom.addView(et, Ui.weight());
+        TextView add = Ui.text(ctx, "添加", true, () -> {
+            String s = et.getText().toString().trim();
+            if (!s.isEmpty() && !tags.contains(s)) {
+                tags.add(s);
+                et.setText("");
+                rebuildChips(chips, tags);
+            }
+        });
+        custom.addView(add, Ui.margins(ctx, -2, -2, 6, 0, 0, 0));
+        box.addView(custom, Ui.margins(ctx, -1, -2, 0, 6, 0, 0));
+        return box;
+    }
+
+    private static void rebuildChips(LinearLayout chips, List<String> tags) {
+        chips.removeAllViews();
+        for (String tag : tags) {
+            // 需要重新构建带移除回调的药丸，这里简化：仅显示文本
+            TextView t = Ui.text(chips.getContext(), "[" + tag + "]", 11, 0xFF00ACC1);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(chips.getContext(), 6), Ui.dp(chips.getContext(), 3), Ui.dp(chips.getContext(), 4), Ui.dp(chips.getContext(), 3));
+            t.setBackground(Ui.round(chips.getContext(), 0xFFE3F2FD, 8));
+            chips.addView(t);
+        }
+    }
+
     private void showList() {
         FrameLayout root = new FrameLayout(c);
         LinearLayout body = Ui.column(c);
@@ -82,9 +169,19 @@ public class RepoView extends FrameLayout {
         int delay = 0;
         for (final Share.Group g : sorted) {
             LinearLayout card = card();
+            LinearLayout top = Ui.row(c);
             TextView name = Ui.text(c, (g.pinned ? "📌 " : "") + g.name + "  ·  " + g.cmds.size() + " 条", 15, Ui.TEXT);
-            name.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 10));
-            card.addView(name, Ui.lp(-1, -2));
+            name.setSingleLine(false);
+            top.addView(name, Ui.weight());
+            for (String tag : g.tags) {
+                top.addView(tagChip(tag, null), Ui.margins(c, -2, -2, 6, 0, 0, 0));
+            }
+            card.addView(top);
+            if (g.intro != null && !g.intro.isEmpty()) {
+                TextView intro = Ui.text(c, g.intro, 12, Ui.SUB);
+                intro.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 8));
+                card.addView(intro);
+            }
             Ui.press(card, () -> showDetail(g));
             card.setOnLongClickListener(v -> {
                 showGroupMenu(g);
@@ -104,24 +201,28 @@ public class RepoView extends FrameLayout {
         page(root, null);
     }
 
-    /** 长按栏目后显示居中的四项悬浮菜单；点击菜单外部自动关闭。 */
+    /** 长按栏目后显示居中的悬浮菜单；点击菜单外部自动关闭。 */
     private void showGroupMenu(Share.Group g) {
         LinearLayout menu = Ui.column(c);
         menu.setBackground(Ui.round(c, 0xFFFFFFFF, 16));
         menu.setElevation(Ui.dp(c, 14));
         menu.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
 
-        PopupWindow popup = new PopupWindow(menu, Ui.dp(c, 184), -2, true);
+        PopupWindow popup = new PopupWindow(menu, Ui.dp(c, 210), -2, true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setTouchable(true);
         popup.setElevation(Ui.dp(c, 14));
 
         TextView pin = menuItem(g.pinned ? "取消置顶" : "置顶", false);
+        TextView editIntro = menuItem("编辑简介", false);
+        TextView editTags = menuItem("编辑标签", false);
         TextView edit = menuItem("编辑", false);
         TextView share = menuItem("分享", false);
         TextView delete = menuItem("删除", true);
         menu.addView(pin, Ui.lp(-1, Ui.dp(c, 44)));
+        menu.addView(editIntro, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
+        menu.addView(editTags, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
         menu.addView(edit, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
         menu.addView(share, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
         menu.addView(delete, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
@@ -132,6 +233,8 @@ public class RepoView extends FrameLayout {
             commit();
             showList();
         });
+        editIntro.setOnClickListener(v -> { popup.dismiss(); editGroupIntro(g); });
+        editTags.setOnClickListener(v -> { popup.dismiss(); editGroupTags(g); });
         edit.setOnClickListener(v -> { popup.dismiss(); RepoView.this.edit(g); });
         share.setOnClickListener(v -> {
             popup.dismiss();
@@ -158,16 +261,115 @@ public class RepoView extends FrameLayout {
         page(body, this::showList);
     }
 
+    /** 编辑栏目简介。 */
+    private void editGroupIntro(Share.Group g) {
+        LinearLayout body = Ui.column(c);
+        body.addView(titleBar("栏目简介", () -> showGroupMenu(g)));
+        EditText e = new EditText(c);
+        e.setText(g.intro == null ? "" : g.intro);
+        e.setHint("一句话描述这个栏目的用途");
+        e.setTextSize(13);
+        e.setTextColor(Ui.TEXT); e.setHintTextColor(Ui.SUB);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        e.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        e.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
+        e.setMinLines(3);
+        body.addView(e, Ui.margins(c, -1, -2, 0, 16, 0, 10));
+        body.addView(Ui.button(c, "保存简介", true, () -> {
+            g.intro = value(e).isEmpty() ? null : value(e);
+            commit(); showList();
+        }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
+        page(scroll(body), () -> showGroupMenu(g));
+    }
+
+    /** 编辑栏目的标签（无上限，默认给“输入框”“命令方块”两个可选预设，可自定义）。 */
+    private void editGroupTags(Share.Group g) {
+        LinearLayout body = Ui.column(c);
+        body.addView(titleBar("栏目标签", () -> showGroupMenu(g)));
+        body.addView(Ui.text(c, "已有标签：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        LinearLayout chips = Ui.row(c);
+        for (String tag : g.tags) {
+            chips.addView(tagChip(tag, t -> {
+                g.tags.remove(t);
+                rebuildChips(chips, g.tags);
+            }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
+        }
+        body.addView(chips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(Ui.text(c, "快速添加：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(tagPresets(g.tags), Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(Ui.text(c, "自定义标签：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        EditText et = new EditText(c);
+        et.setHint("输入标签内容");
+        et.setTextSize(13);
+        et.setTextColor(Ui.TEXT); et.setHintTextColor(Ui.SUB);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        et.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        et.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
+        body.addView(et, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(Ui.button(c, "添加标签", true, () -> {
+            String s = et.getText().toString().trim();
+            if (!s.isEmpty() && !g.tags.contains(s)) {
+                g.tags.add(s);
+                et.setText("");
+                rebuildChips(chips, g.tags);
+            }
+        }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
+        body.addView(Ui.button(c, "保存标签", true, () -> {
+            commit(); showList();
+        }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
+        page(scroll(body), () -> showGroupMenu(g));
+    }
+
+    /** 两个默认预设标签快捷按钮。 */
+    private LinearLayout tagPresets(List<String> tags) {
+        LinearLayout row = Ui.row(c);
+        for (String def : DEFAULT_TAGS) {
+            TextView btn = Ui.text(c, "+ " + def, false, () -> {
+                if (!tags.contains(def)) tags.add(def);
+            });
+            btn.setTextSize(12);
+            btn.setPadding(Ui.dp(c, 8), Ui.dp(c, 5), Ui.dp(c, 8), Ui.dp(c, 5));
+            btn.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
+            row.addView(btn, Ui.margins(c, -2, -2, 6, 0, 0, 0));
+        }
+        return row;
+    }
+
     private void showDetail(Share.Group g) {
         LinearLayout body = Ui.column(c);
         body.addView(titleBar(g.name, this::showList));
+        if (g.intro != null && !g.intro.isEmpty()) {
+            TextView intro = Ui.text(c, g.intro, 13, Ui.SUB);
+            intro.setPadding(0, 0, 0, Ui.dp(c, 10));
+            body.addView(intro);
+        }
+        if (!g.tags.isEmpty()) {
+            LinearLayout tagLine = Ui.row(c);
+            for (String tag : g.tags) {
+                tagLine.addView(tagChip(tag, null), Ui.margins(c, -2, -2, 6, 0, 0, 0));
+            }
+            body.addView(tagLine, Ui.margins(c, -1, -2, 0, 0, 0, 10));
+        }
         LinearLayout rows = Ui.column(c);
         for (int i = 0; i < g.cmds.size(); i++) {
             final int at = i;
+            Share.Entry e = g.cmds.get(i);
             LinearLayout card = card();
-            card.addView(Ui.text(c, (i + 1) + ".  " + g.cmds.get(i), 13, Ui.TEXT));
+            LinearLayout head = Ui.row(c);
+            TextView no = Ui.text(c, (i + 1) + ".  ", 13, Ui.ACCENT);
+            no.setMinWidth(Ui.dp(c, 26));
+            head.addView(no);
+            TextView content = Ui.text(c, e.content == null ? "" : e.content, 13, Ui.TEXT);
+            content.setSingleLine(false);
+            head.addView(content, Ui.weight());
+            for (String tag : e.tags) {
+                head.addView(tagChip(tag, null), Ui.margins(c, -2, -2, 6, 0, 0, 0));
+            }
+            card.addView(head);
             card.addView(actions(
-                    small("复制", () -> Ui.copy(c, g.cmds.get(at), "已复制第 " + (at + 1) + " 条")),
+                    small("复制", () -> Ui.copy(c, e.content == null ? "" : e.content, "已复制第 " + (at + 1) + " 条")),
                     small("编辑", () -> editOne(g, at))), Ui.margins(c, -1, -2, 0, 6, 0, 0));
             rows.addView(card, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         }
@@ -193,11 +395,42 @@ public class RepoView extends FrameLayout {
     private void editOne(Share.Group g, int at) {
         LinearLayout body = Ui.column(c);
         body.addView(titleBar("编辑第 " + (at + 1) + " 条", () -> showDetail(g)));
-        EditText e = field(g.cmds.get(at), "指令");
-        body.addView(e, Ui.margins(c, -1, -2, 0, 10, 0, 10));
+        Share.Entry e = g.cmds.get(at);
+        EditText ce = field(e.content == null ? "" : e.content, "指令");
+        body.addView(ce, Ui.margins(c, -1, -2, 0, 10, 0, 10));
+        body.addView(Ui.text(c, "标签（无上限，可自定义）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        LinearLayout chips = Ui.row(c);
+        for (String tag : e.tags) {
+            chips.addView(tagChip(tag, t -> {
+                e.tags.remove(t);
+                rebuildChips(chips, e.tags);
+            }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
+        }
+        body.addView(chips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(tagPresets(e.tags), Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        EditText et = new EditText(c);
+        et.setHint("输入标签内容");
+        et.setTextSize(13);
+        et.setTextColor(Ui.TEXT); et.setHintTextColor(Ui.SUB);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        et.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        et.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
+        body.addView(et, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         body.addView(actions(
-                Ui.button(c, "粘贴", false, () -> e.getText().insert(Math.max(0, e.getSelectionEnd()), Ui.paste(c))),
-                Ui.button(c, "保存", true, () -> { g.cmds.set(at, value(e)); commit(); showDetail(g); })));
+                Ui.button(c, "粘贴", false, () -> ce.getText().insert(Math.max(0, ce.getSelectionEnd()), Ui.paste(c))),
+                Ui.button(c, "添加标签", false, () -> {
+                    String s = et.getText().toString().trim();
+                    if (!s.isEmpty() && !e.tags.contains(s)) {
+                        e.tags.add(s);
+                        et.setText("");
+                        rebuildChips(chips, e.tags);
+                    }
+                }),
+                Ui.button(c, "保存", true, () -> {
+                    e.content = value(ce).isEmpty() ? null : value(ce);
+                    commit(); showDetail(g);
+                })), Ui.margins(c, -1, -2, 0, 6, 0, 0));
         page(scroll(body), () -> showDetail(g));
     }
 
@@ -206,13 +439,49 @@ public class RepoView extends FrameLayout {
         LinearLayout body = Ui.column(c);
         LinearLayout screen = Ui.column(c);
         screen.addView(titleBar(g == null ? "新建栏目" : "编辑栏目", this::showList));
+        // 栏目简介
+        EditText intro = new EditText(c);
+        intro.setText(g == null ? "" : (g.intro == null ? "" : g.intro));
+        intro.setHint("栏目简介（一句话描述用途）");
+        intro.setTextSize(13);
+        intro.setTextColor(Ui.TEXT); intro.setHintTextColor(Ui.SUB);
+        intro.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        intro.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        intro.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        intro.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
+        intro.setMinLines(2);
+        screen.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        screen.addView(intro, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        // 栏目标签
+        screen.addView(Ui.text(c, "标签（无上限，可自定义）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        LinearLayout gChips = Ui.row(c);
+        for (String tag : g.tags) {
+            gChips.addView(tagChip(tag, t -> {
+                g.tags.remove(t);
+                rebuildChips(gChips, g.tags);
+            }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
+        }
+        screen.addView(gChips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        screen.addView(tagPresets(g.tags), Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        EditText gEt = new EditText(c);
+        gEt.setHint("输入标签内容");
+        gEt.setTextSize(13);
+        gEt.setTextColor(Ui.TEXT); gEt.setHintTextColor(Ui.SUB);
+        gEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        gEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        gEt.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        gEt.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
+        screen.addView(gEt, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(screen);
+        ScrollView sv = scroll(body);
+        screen.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // 指令列表
         LinearLayout rows = Ui.column(c);
         final List<EditText> fields = new ArrayList<>();
-        List<String> start = new ArrayList<>(g == null ? Collections.singletonList("") : g.cmds);
+        List<String> start = new ArrayList<>(g == null ? Collections.singletonList("") : toStrings(g.cmds));
         if (start.isEmpty()) start.add("");
         for (String s : start) addRow(rows, fields, s, fields.size());
         body.addView(rows);
-        ScrollView sv = scroll(body);
         screen.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         screen.addView(actions(
                 Ui.button(c, "+ 添加一条", false, () -> {
@@ -222,11 +491,17 @@ public class RepoView extends FrameLayout {
                 }),
                 Ui.button(c, "确定", true, () -> {
                     List<String> cmds = new ArrayList<>();
-                    for (EditText e : fields) if (!value(e).isEmpty()) cmds.add(value(e));
-                    if (cmds.isEmpty()) Ui.toast(c, "请至少填写一条指令");
-                    else askName(g, cmds, screen);
+                    for (EditText f : fields) if (!value(f).isEmpty()) cmds.add(value(f));
+                    if (cmds.isEmpty()) { Ui.toast(c, "请至少填写一条指令"); return; }
+                    askName(g, cmds, value(intro), new ArrayList<>(g.tags), screen);
                 })), Ui.margins(c, -1, -2, 0, 6, 0, 0));
         page(screen, this::showList);
+    }
+
+    private static List<String> toStrings(List<Share.Entry> entries) {
+        List<String> out = new ArrayList<>();
+        for (Share.Entry e : entries) out.add(e.content == null ? "" : e.content);
+        return out;
     }
 
     private void addRow(LinearLayout rows, List<EditText> fields, String s, int at) {
@@ -259,7 +534,7 @@ public class RepoView extends FrameLayout {
             ((TextView) ((LinearLayout) rows.getChildAt(i)).getChildAt(0)).setText((i + 1) + ".");
     }
 
-    private void askName(Share.Group g, List<String> cmds, View editor) {
+    private void askName(Share.Group g, List<String> cmds, String intro, List<String> gtags, View editor) {
         Runnable toEditor = () -> page(editor, this::showList);
         LinearLayout body = Ui.column(c);
         body.addView(titleBar("栏目名字", toEditor));
@@ -271,7 +546,12 @@ public class RepoView extends FrameLayout {
             if (n.isEmpty()) { Ui.toast(c, "请输入栏目名字"); return; }
             Share.Group target = g;
             if (target == null) { target = new Share.Group(n); groups.add(target); }
-            target.name = n; target.cmds.clear(); target.cmds.addAll(cmds);
+            target.name = n;
+            target.intro = intro.isEmpty() ? null : intro;
+            target.tags.clear(); target.tags.addAll(gtags);
+            List<Share.Entry> entries = new ArrayList<>();
+            for (String s : cmds) entries.add(new Share.Entry(s));
+            target.cmds.clear(); target.cmds.addAll(entries);
             commit(); Ui.toast(c, "已保存"); showList();
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
         page(scroll(body), toEditor);

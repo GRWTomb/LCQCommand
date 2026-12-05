@@ -28,7 +28,51 @@ public class Cmd {
         String name, type, arg = ""; boolean optional, literal;
     }
 
-    public final Map<String, String> names = new LinkedHashMap<>();
+    /** 常见 literal 子命令的中文含义，避免只显示“子命令”四个字。 */
+    private static final Map<String, String> LIT_CN = new LinkedHashMap<>();
+    static {
+        LIT_CN.put("set", "设置");
+        LIT_CN.put("clear", "清除");
+        LIT_CN.put("fade", "淡出/渐隐");
+        LIT_CN.put("add", "添加");
+        LIT_CN.put("remove", "移除");
+        LIT_CN.put("remove_all", "全部移除");
+        LIT_CN.put("list", "列表");
+        LIT_CN.put("on_area_loaded", "区域加载时");
+        LIT_CN.put("run", "运行指令");
+        LIT_CN.put("as", "以…身份");
+        LIT_CN.put("at", "在…位置");
+        LIT_CN.put("positioned", "定位");
+        LIT_CN.put("rotated", "旋转");
+        LIT_CN.put("facing", "面向");
+        LIT_CN.put("in", "维度");
+        LIT_CN.put("align", "对齐轴");
+        LIT_CN.put("anchored", "锚点");
+        LIT_CN.put("if", "当满足条件");
+        LIT_CN.put("unless", "当不满足条件");
+        LIT_CN.put("entity", "实体");
+        LIT_CN.put("block", "方块");
+        LIT_CN.put("score", "记分板");
+        LIT_CN.put("blocks", "方块区域");
+        LIT_CN.put("start_riding", "开始骑乘");
+        LIT_CN.put("stop_riding", "停止骑乘");
+        LIT_CN.put("evict_riders", "驱逐骑乘者");
+        LIT_CN.put("summon_rider", "召唤骑乘者");
+        LIT_CN.put("summon_ride", "召唤坐骑");
+        LIT_CN.put("play", "播放");
+        LIT_CN.put("queue", "排队");
+        LIT_CN.put("stop", "停止");
+        LIT_CN.put("volume", "音量");
+        LIT_CN.put("save", "保存");
+        LIT_CN.put("load", "加载");
+        LIT_CN.put("delete", "删除");
+        LIT_CN.put("open", "打开");
+        LIT_CN.put("change", "更改");
+        LIT_CN.put("op", "给予管理员");
+        LIT_CN.put("deop", "撤销管理员");
+        LIT_CN.put("kick", "踢出玩家");
+        LIT_CN.put("query", "查询");
+    }
     private final Map<String, List<List<Param>>> syntax = new HashMap<>();
     private final Map<String, List<String[]>> dict = new HashMap<>();
     private boolean jsonDone; // 最近一次 JSON 补全是否已经是完整的 JSON
@@ -302,7 +346,11 @@ public class Cmd {
     private void opt(Result r, Tok cur, String id, String desc) {
         boolean hit = cur.s.isEmpty() || id.startsWith(cur.s)
                 || (!isAscii(cur.s) && desc.contains(cur.s));
-        if (hit) r.list.add(new Sug(id, desc, id, true, cur.start));
+        if (hit) {
+            String cn = LIT_CN.get(id);
+            if (cn != null && !cn.isEmpty()) desc = cn;
+            r.list.add(new Sug(id, desc, id, true, cur.start));
+        }
     }
 
     private void suggest(Param p, Tok cur, Result r) {
@@ -315,7 +363,7 @@ public class Cmd {
                 for (String o : p.arg.split(",")) { String[] x = o.split("="); opt(r, cur, x[0], x.length > 1 ? x[1] : p.name); }
                 break;
             case "bool": opt(r, cur, "true", "是"); opt(r, cur, "false", "否"); break;
-            case "item": case "block": case "entity": case "effect": case "enchant": case "sound": case "particle":
+            case "item": case "block": case "entity": case "effect": case "enchant": case "sound": case "particle": case "animation":
                 search(p.type, cur.s, cur.start, true, r);
                 break;
             case "int": case "float":
