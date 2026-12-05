@@ -161,7 +161,7 @@ public class Online {
                 c = (HttpURLConnection) new URL(url).openConnection();
                 c.setConnectTimeout(8000);
                 c.setReadTimeout(15000);
-                c.setRequestProperty("User-Agent", "LCQCommand");
+                c.setRequestProperty("User-Agent", "LLSCommand");
                 r.code = c.getResponseCode();
                 if (r.code != 200) return r;
                 InputStream in = c.getInputStream();

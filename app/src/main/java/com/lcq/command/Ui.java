@@ -82,7 +82,7 @@ public class Ui {
 
     public static void copy(Context c, String s, String tip) {
         ClipboardManager m = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
-        m.setPrimaryClip(ClipData.newPlainText("LCQCommand", s));
+        m.setPrimaryClip(ClipData.newPlainText("LLSCommand", s));
         toast(c, tip);
     }
 

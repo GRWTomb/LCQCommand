@@ -8,7 +8,7 @@
 
     <application
         android:icon="@drawable/icon"
-        android:label="LCQCommand"
+        android:label="LLSCommand"
         android:allowBackup="true"
         android:theme="@style/App">
         <activity

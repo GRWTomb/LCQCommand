@@ -131,7 +131,7 @@ public class RepoView extends FrameLayout {
         et.setBackground(Ui.round(ctx, 0xFFFFFFFF, 8));
         et.setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 7), Ui.dp(ctx, 10), Ui.dp(ctx, 7));
         custom.addView(et, Ui.weight());
-        TextView add = Ui.text(ctx, "添加", true, () -> {
+        TextView add = Ui.button(ctx, "添加", true, () -> {
             String s = et.getText().toString().trim();
             if (!s.isEmpty() && !tags.contains(s)) {
                 tags.add(s);
@@ -324,7 +324,7 @@ public class RepoView extends FrameLayout {
     private LinearLayout tagPresets(List<String> tags) {
         LinearLayout row = Ui.row(c);
         for (String def : DEFAULT_TAGS) {
-            TextView btn = Ui.text(c, "+ " + def, false, () -> {
+            TextView btn = Ui.button(c, "+ " + def, false, () -> {
                 if (!tags.contains(def)) tags.add(def);
             });
             btn.setTextSize(12);

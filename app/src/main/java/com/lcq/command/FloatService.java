@@ -41,7 +41,7 @@ public class FloatService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "float")
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
-                .setContentTitle("LCQCommand 悬浮窗运行中")
+                .setContentTitle("LLSCommand 悬浮窗运行中")
                 .setContentText("点击返回应用")
                 .setContentIntent(pi).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);

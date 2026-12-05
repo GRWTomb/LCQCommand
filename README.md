@@ -1,4 +1,4 @@
-# LCQCommand 1.3.0
+# LLSCommand 1.3.0
 
 Minecraft Bedrock command helper for Android.
 

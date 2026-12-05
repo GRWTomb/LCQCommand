@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
     private void showHome() {
         LinearLayout l = body();
         l.setGravity(Gravity.CENTER_HORIZONTAL);
-        l.addView(Ui.text(this, "LCQCommand", 28, Ui.TEXT), Ui.margins(this, -2, -2, 0, 24, 0, 4));
+        l.addView(Ui.text(this, "LLSCommand", 28, Ui.TEXT), Ui.margins(this, -2, -2, 0, 24, 0, 4));
         l.addView(Ui.text(this, "我的世界基岩版指令助手", 14, Ui.SUB));
         check = new CheckButton(this);
         Ui.press(check, () -> enable(!FloatService.running));
@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
         if (on) {
             if (!Settings.canDrawOverlays(this)) {
                 waiting = true;
-                Ui.toast(this, "请允许 LCQCommand 显示在其他应用上层");
+                Ui.toast(this, "请允许 LLSCommand 显示在其他应用上层");
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                 return;
             }
@@ -268,8 +268,8 @@ public class MainActivity extends Activity {
     private void saveDonateImage() {
         try {
             Bitmap b = BitmapFactory.decodeResource(getResources(), R.drawable.donate);
-            String title = "LCQCommand赞助码_" + System.currentTimeMillis() + ".jpg";
-            MediaStore.Images.Media.insertImage(getContentResolver(), b, title, "LCQCommand 赞助二维码");
+            String title = "LLSCommand赞助码_" + System.currentTimeMillis() + ".jpg";
+            MediaStore.Images.Media.insertImage(getContentResolver(), b, title, "LLSCommand 赞助二维码");
             Ui.toast(this, "已保存到相册");
         } catch (Exception e) {
             Ui.toast(this, "保存失败：" + e.getMessage());
