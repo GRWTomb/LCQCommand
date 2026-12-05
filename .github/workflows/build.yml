@@ -35,3 +35,11 @@ jobs:
         with:
           name: app-release
           path: project/app/build/outputs/apk/release/app-release.apk
+
+      - name: 创建发布
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: project/app/build/outputs/apk/release/app-release.apk
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
