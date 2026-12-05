@@ -1,0 +1,74 @@
+name: LCQCommand Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract the exact LCQCommand 1.2.0 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$(find . -maxdepth 3 -type f -name 'LCQCommand_1.2.0_栏目悬浮菜单调整.zip' -print -quit)"
+          if [[ -z "$archive" ]]; then
+            echo "::error::Cannot find LCQCommand_1.2.0_栏目悬浮菜单调整.zip in the repository."
+            echo "Upload the supplied source ZIP to the repository root, then rerun."
+            exit 1
+          fi
+          mkdir -p source
+          unzip -oq "$archive" -d source
+          test -f source/settings.gradle
+          test -f source/app/build.gradle
+          PROJECT_DIR="$PWD/source"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Using source archive: $archive"
+
+      - name: Verify Android version
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Eq 'versionCode[[:space:]]+3' "$PROJECT_DIR/app/build.gradle"
+          grep -Eq 'versionName[[:space:]]+"1\.2\.0"' "$PROJECT_DIR/app/build.gradle"
+          echo "Verified versionCode=3, versionName=1.2.0"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+          accept-android-sdk-licenses: true
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p "$PROJECT_DIR" :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCQCommand-1.2.0-release
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
