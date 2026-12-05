@@ -6,7 +6,47 @@ android {
     namespace "com.lcq.command"
     compileSdk 34
 
+    defaultConfig {plugins {
+    id "com.android.application"
+}
+
+def appVersionCode = (project.findProperty("versionCode") ?: "10200").toString().toInteger()
+def appVersionName = (project.findProperty("versionName") ?: "1.2.0").toString()
+
+android {
+    namespace "com.lcq.command"
+    compileSdk 34
+
     defaultConfig {
+        applicationId "com.lcq.command"
+        minSdk 28
+        targetSdk 34
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        release {
+            storeFile file("lcq-release.jks")
+            storePassword "waELRZVVqcNbRJNCf1eF"
+            keyAlias "lcqkey"
+            keyPassword "waELRZVVqcNbRJNCf1eF"
+        }
+    }
+
+    buildTypes {
+        debug { }
+        release { signingConfig signingConfigs.release; minifyEnabled false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { checkReleaseBuilds false }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = "UTF-8" }
         applicationId "com.lcq.command"   // 永远不要改
         minSdk 28
         targetSdk 34
