@@ -1,0 +1,35 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 仓库里直接放源码、或者只放源码 zip，两种方式都支持
+      - name: Prepare source
+        run: |
+          if [ -f settings.gradle ]; then
+            echo "DIR=." >> "$GITHUB_ENV"
+          else
+            zip_file=$(ls *.zip | head -n 1)
+            unzip -q "$zip_file" -d unpacked
+            echo "DIR=unpacked/LCQCommand" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Build
+        run: gradle -p "$DIR" :app:assembleRelease --no-daemon --stacktrace
+      - name: Rename
+        run: cp "$DIR"/app/build/outputs/apk/release/*.apk LCQCommand.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LCQCommand-apk
+          path: LCQCommand.apk
