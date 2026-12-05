@@ -98,11 +98,9 @@ public class RepoView extends FrameLayout {
 
         LinearLayout chips = Ui.row(ctx);
         chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setWrapEnabled(false); // 保险：逐个添加
-        // LinearLayout 没有 setWrapEnabled，这里用 Flexbox-like 简单处理：每行一个药丸也可接受
         for (String tag : tags) {
-            chips.addView(tagChip(tag, t -> {
-                tags.remove(t);
+            chips.addView(tagChip(tag, () -> {
+                tags.remove(tag);
                 rebuildChips(chips, tags);
             }));
         }
@@ -111,7 +109,7 @@ public class RepoView extends FrameLayout {
         // 两个默认预设标签快捷按钮
         LinearLayout presets = Ui.row(ctx);
         for (String def : DEFAULT_TAGS) {
-            TextView btn = Ui.text(ctx, "+ " + def, false, () -> {
+            TextView btn = Ui.button(ctx, "+ " + def, false, () -> {
                 if (!tags.contains(def)) tags.add(def);
                 rebuildChips(chips, tags);
             });
@@ -290,8 +288,8 @@ public class RepoView extends FrameLayout {
         body.addView(Ui.text(c, "已有标签：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout chips = Ui.row(c);
         for (String tag : g.tags) {
-            chips.addView(tagChip(tag, t -> {
-                g.tags.remove(t);
+            chips.addView(tagChip(tag, () -> {
+                g.tags.remove(tag);
                 rebuildChips(chips, g.tags);
             }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
         }
@@ -401,7 +399,7 @@ public class RepoView extends FrameLayout {
         body.addView(Ui.text(c, "标签（无上限，可自定义）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout chips = Ui.row(c);
         for (String tag : e.tags) {
-            chips.addView(tagChip(tag, t -> {
+            chips.addView(tagChip(tag, () -> {
                 e.tags.remove(t);
                 rebuildChips(chips, e.tags);
             }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
@@ -456,7 +454,7 @@ public class RepoView extends FrameLayout {
         screen.addView(Ui.text(c, "标签（无上限，可自定义）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout gChips = Ui.row(c);
         for (String tag : g.tags) {
-            gChips.addView(tagChip(tag, t -> {
+            gChips.addView(tagChip(tag, () -> {
                 g.tags.remove(t);
                 rebuildChips(gChips, g.tags);
             }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
