@@ -9,6 +9,7 @@ public class Cmd {
         public final boolean space; // 插入后是否自动加空格
         public final int from;      // 替换起点
         public String icon;         // 物品/方块 ID，用于显示图标；没有则为 null
+        public String sound;        // 声音 ID，用于试听；没有则为 null
         Sug(String label, String desc, String insert, boolean space, int from) {
             this.label = label; this.desc = desc; this.insert = insert; this.space = space; this.from = from;
         }
@@ -668,15 +669,17 @@ public class Cmd {
         Comparator<String[]> byId = Comparator.comparing(a -> a[0].toLowerCase(Locale.ROOT));
         primary.sort(byId); abbr.sort(byId); contains.sort(byId);
         boolean icons = kind.equals("item") || kind.equals("block");
-        for (String[] e : primary) addSug(r, icons, e[1], e[0], namespace + e[0], space, from, e[0]);
-        for (String[] e : abbr) addSug(r, icons, e[1], e[0] + " · 首字母匹配", namespace + e[0], space, from, e[0]);
-        for (String[] e : contains) addSug(r, icons, e[1], e[0], namespace + e[0], space, from, e[0]);
+        for (String[] e : primary) addSug(r, icons, kind, e[1], e[0], namespace + e[0], space, from, e[0]);
+        for (String[] e : abbr) addSug(r, icons, kind, e[1], e[0] + " · 首字母匹配", namespace + e[0], space, from, e[0]);
+        for (String[] e : contains) addSug(r, icons, kind, e[1], e[0], namespace + e[0], space, from, e[0]);
     }
 
-    private static void addSug(Result r, boolean icons, String label, String desc, String insert, boolean space, int from, String id) {
+    private static void addSug(Result r, boolean icons, String kind, String label, String desc, String insert, boolean space, int from, String id) {
         Sug s = new Sug(label, desc, insert, space, from);
         // air 的贴图是全透明的，给它图标位置只会显示成一块空白，干脆不给图标
         if (icons && !"air".equals(id)) s.icon = id;
+        // sound 类型的条目，保留声音 ID 用于试听按钮
+        if ("sound".equals(kind)) s.sound = id;
         r.list.add(s);
     }
 

@@ -5,6 +5,7 @@ import android.text.*;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
+import java.net.URLEncoder;
 import java.util.*;
 
 /** 指令查询：边输入边给出下一步可选项。 */
@@ -119,6 +120,23 @@ public class LookupView extends LinearLayout {
                         iv.setVisibility(View.GONE);
                     }
                 }
+                // 声音试听按钮：只有 sound 类型的条目才显示
+                View oldListen = v.findViewById(0x7f010001);
+                if (oldListen != null) v.removeView(oldListen);
+                if (s.sound != null) {
+                    TextView listen = new TextView(c);
+                    listen.setId(0x7f010001);
+                    listen.setText("▶");
+                    listen.setTextSize(14);
+                    listen.setTextColor(0xFF5B8DEF);
+                    listen.setGravity(Gravity.CENTER);
+                    listen.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
+                    listen.setBackground(Ui.round(c, 0xFFEAF1FE, 8));
+                    Ui.press(listen, () -> playSound(c, s.sound));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                    lp.leftMargin = Ui.dp(c, 8);
+                    v.addView(listen, lp);
+                }
                 return v;
             }
         };
@@ -200,6 +218,39 @@ public class LookupView extends LinearLayout {
 
     /** 每次展示悬浮窗时换一条提示语。 */
     void randomizeHint() { input.setHint(Tips.next()); }
+
+    /** 播放声音：优先从本地缓存读取，没有则联网下载（MP3/OGG）。 */
+    private void playSound(Context c, String soundId) {
+        // soundId 形如 "ambient.cave"，需要转成音频文件名
+        String fileName = soundId.replace(':', '_') + ".ogg";
+        File dir = new File(c.getCacheDir(), "sounds");
+        File f = new File(dir, fileName);
+        android.media.MediaPlayer mp = new android.media.MediaPlayer();
+        try {
+            if (!f.exists()) {
+                if (!dir.exists()) dir.mkdirs();
+                // 优先 Wiki，再官方资源包
+                String wikiUrl = "https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode("Invicon " + soundId + ".ogg") ;
+                String officialUrl = "https://gcore.jsdelivr.net/gh/Mojang/bedrock-samples@main/resource_pack/sounds/" + soundId + ".ogg";
+                byte[] data = null;
+                Online.Net.Res res = Online.Net.get(wikiUrl, 4 * 1024 * 1024);
+                if (res.data != null) data = res.data;
+                if (data == null) {
+                    res = Online.Net.get(officialUrl, 4 * 1024 * 1024);
+                    if (res.data != null) data = res.data;
+                }
+                if (data == null) { Ui.toast(c, "声音文件下载失败"); return; }
+                java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+                try { out.write(data); } finally { out.close(); }
+            }
+            mp.setDataSource(f.getAbsolutePath());
+            mp.prepare();
+            mp.start();
+            Ui.toast(c, "正在试听：" + soundId);
+        } catch (Exception e) {
+            Ui.toast(c, "播放失败：" + e.getMessage());
+        }
+    }
 
     private void refresh() {
         String current = input.getText().toString().substring(0, cursor());
