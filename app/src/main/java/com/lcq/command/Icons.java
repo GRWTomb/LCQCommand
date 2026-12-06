@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,10 +21,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
-/** 物品/方块图标：严格仿 CHelper 显示原理。
- * 图标来源只有一个：assets/online/chelper_media.json 里的 URL 映射（block/item/entity/effect）。
- * 内置资产也是按 CHelper URL 下载的真实贴图。没有映射的 ID 不显示图标，
- * 绝不自行拼 Wiki 地址、绝不占位符、绝不出错位。 */
+/** 物品/方块图标：仿 CHelper 显示原理，CHelper 优先级最高。
+ * 查找顺序：
+ *   1. 内置资产 builtin_icons/<id>.png（均按 CHelper URL 下载的真实贴图）
+ *   2. CHelper suggestion_media.json URL 映射（最高优先级的联网来源）
+ *   3. Wiki 联网自动搜索（Invicon <Name>.png → 官方贴图），仅对 CHelper 没有的 ID 兜底
+ * 没有贴图的物品不显示图标，绝不占位符、绝不出错位。 */
 public class Icons {
     private static final LruCache<String, Bitmap> MEM = new LruCache<>(1500);
     private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();
@@ -34,7 +37,7 @@ public class Icons {
     private static volatile boolean mediaLoaded = false;
     private static volatile boolean warmed = false;
 
-    // CHelper URL 映射：id -> wiki 图片地址（严格优先，最高优先级）
+    // CHelper URL 映射：id -> wiki 图片地址（block/item/entity/effect），优先级最高
     private static final Map<String, String> MEDIA_URL = new HashMap<>();
     // 声音 URL 映射：soundId -> wiki 音频地址（严格优先）
     private static final Map<String, String> SOUND_URL = new HashMap<>();
@@ -82,10 +85,9 @@ public class Icons {
         Bitmap local = loadAsset(app, id);
         if (local != null) { MEM.put(id, local); return local; }
 
-        // 2. 只有 CHelper 映射里有 URL 才去联网下载，没有就不显示
+        // 2. 只有 CHelper 映射里有 URL 才去联网下载
         Long retry = RETRY_AT.get(id);
         if (retry != null && System.currentTimeMillis() < retry) return null;
-        if (!MEDIA_URL.containsKey(id)) { MISSING.add(id); return null; }
         if (!LOADING.add(id)) return null;
         POOL.execute(new Runnable() {
             public void run() {
@@ -161,8 +163,37 @@ public class Icons {
             }
         }
 
-        // CHelper 映射里没有此 ID，不自行拼 Wiki 地址，直接放弃
+        // 3. CHelper 没有此 ID，自动联网搜索 Wiki（兜底，优先级低于 CHelper）
+        Bitmap wiki = fetchWiki(app, id);
+        if (wiki != null) return wiki;
+
+        // 还是没有，放弃
         MISSING.add(id);
+        return null;
+    }
+
+    /** 自动联网搜索 Wiki：Invicon <Name>.png 优先，然后官方贴图。 */
+    private static Bitmap fetchWiki(Context app, String id) {
+        List<String> urls = new ArrayList<>();
+        urls.add("https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode("Invicon " + toWikiName(id) + ".png"));
+        urls.add("https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode(toWikiName(id) + ".png"));
+        urls.add("textures/items/" + id + ".png");
+        urls.add("textures/blocks/" + id + ".png");
+        urls.add("items/" + id + ".png");
+        urls.add("blocks/" + id + ".png");
+
+        for (String u : urls) {
+            try {
+                byte[] data = fetch(u, 2 * 1024 * 1024);
+                if (data != null) {
+                    Bitmap bm = decode(data);
+                    if (bm != null) {
+                        saveCache(app, id, data);
+                        return bm;
+                    }
+                }
+            } catch (Throwable ignored) { }
+        }
         return null;
     }
 
@@ -187,5 +218,19 @@ public class Icons {
             FileOutputStream out = new FileOutputStream(new File(dir, id + ".png"));
             try { out.write(data); } finally { out.close(); }
         } catch (Exception ignored) { }
+    }
+
+    /** 将物品 ID 转换为 Wiki 文件名格式：acacia_log -> Acacia Log */
+    private static String toWikiName(String id) {
+        StringBuilder sb = new StringBuilder();
+        String[] parts = id.split("_");
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) sb.append(' ');
+            String p = parts[i];
+            if (p.isEmpty()) continue;
+            sb.append(Character.toUpperCase(p.charAt(0)));
+            if (p.length() > 1) sb.append(p.substring(1));
+        }
+        return sb.toString();
     }
 }
