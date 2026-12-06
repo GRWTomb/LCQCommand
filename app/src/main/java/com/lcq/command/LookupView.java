@@ -108,7 +108,7 @@ public class LookupView extends LinearLayout {
                 } else {
                     iv.setVisibility(View.VISIBLE);
                     iv.clearColorFilter();
-                    iv.setTag(s.icon); // 复用视图时标记当前应显示的图标，防止错位
+                    iv.setTag(s.icon);
                     final ImageView target = iv;
                     android.graphics.Bitmap bm = Icons.get(c, s.icon, new Runnable() {
                         public void run() { iconLoaded(); }
@@ -116,8 +116,7 @@ public class LookupView extends LinearLayout {
                     if (bm != null) {
                         setIcon(target, bm);
                     } else {
-                        // 图标还在后台加载：先留空，加载完成后由 iconLoaded 触发重绘回填
-                        target.setImageDrawable(null);
+                        iv.setVisibility(View.GONE);
                     }
                 }
                 return v;
@@ -141,7 +140,9 @@ public class LookupView extends LinearLayout {
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int d) {}
             public void onTextChanged(CharSequence s, int a, int b, int d) {}
-            public void afterTextChanged(Editable s) { input.post(() -> refresh()); }
+            public void afterTextChanged(Editable s) {
+                input.post(() -> { randomizeHint(); refresh(); });
+            }
         });
         input.setOnClickListener(v -> refresh());
         myHook = new Runnable() { public void run() { refresh(); } };
@@ -193,6 +194,7 @@ public class LookupView extends LinearLayout {
     private void set(String s, int at) {
         input.setText(s);
         input.setSelection(Math.min(at, input.length()));
+        randomizeHint();
         refresh();
     }
 
