@@ -219,27 +219,20 @@ public class LookupView extends LinearLayout {
     /** 每次展示悬浮窗时换一条提示语。 */
     void randomizeHint() { input.setHint(Tips.next()); }
 
-    /** 播放声音：优先从本地缓存读取，没有则联网下载（MP3/OGG）。 */
+    /** 播放声音：优先 CHelper 音频 URL，下载到缓存后播放。 */
     private void playSound(Context c, String soundId) {
-        // soundId 形如 "ambient.cave"，需要转成音频文件名
         String fileName = soundId.replace(':', '_') + ".ogg";
         File dir = new File(c.getCacheDir(), "sounds");
         File f = new File(dir, fileName);
         android.media.MediaPlayer mp = new android.media.MediaPlayer();
         try {
             if (!f.exists()) {
-                if (!dir.exists()) dir.mkdirs();
-                // 优先 Wiki，再官方资源包
-                String wikiUrl = "https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode("Invicon " + soundId + ".ogg") ;
-                String officialUrl = "https://gcore.jsdelivr.net/gh/Mojang/bedrock-samples@main/resource_pack/sounds/" + soundId + ".ogg";
+                String url = Icons.soundUrl(c, soundId);
                 byte[] data = null;
-                Online.Net.Res res = Online.Net.get(wikiUrl, 4 * 1024 * 1024);
+                Online.Net.Res res = Online.Net.get(url, 4 * 1024 * 1024);
                 if (res.data != null) data = res.data;
-                if (data == null) {
-                    res = Online.Net.get(officialUrl, 4 * 1024 * 1024);
-                    if (res.data != null) data = res.data;
-                }
-                if (data == null) { Ui.toast(c, "声音文件下载失败"); return; }
+                if (data == null) { Ui.toast(c, "声音文件下载失败：" + soundId); return; }
+                if (!dir.exists()) dir.mkdirs();
                 java.io.FileOutputStream out = new java.io.FileOutputStream(f);
                 try { out.write(data); } finally { out.close(); }
             }
