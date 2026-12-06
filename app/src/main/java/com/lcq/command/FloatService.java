@@ -94,10 +94,11 @@ public class FloatService extends Service {
         size();
         panel.randomizeTips();
         open = true;
-        // 面板展开时把气泡移到旁边，避免被面板遮挡
-        repositionBubbleBesidePanel();
         panel.setAlpha(0f); panel.setScaleX(0.9f); panel.setScaleY(0.9f);
         wm.addView(panel, panelLp);
+        // 气泡始终在面板最上层，不改变气泡位置
+        wm.removeViewImmediate(bubble);
+        wm.addView(bubble, bubbleLp);
         panel.animate().alpha(Store.opacity(ui) / 100f).scaleX(1f).scaleY(1f).setDuration(220).start();
     }
 
