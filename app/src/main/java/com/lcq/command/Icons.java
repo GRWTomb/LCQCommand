@@ -10,7 +10,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,9 +19,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
-/** 物品/方块图标：模仿 CHelper 的显示原理。
- * 优先级：内置资产(<id>.png) → CHelper suggestion_media.json URL → 磁盘缓存 → Wiki 联网。
- * 没有贴图的物品不显示图标，绝不占位符、绝不出错位。 */
+
+/** 物品/方块图标：严格仿 CHelper 显示原理。
+ * 图标来源只有一个：assets/online/chelper_media.json 里的 URL 映射（block/item/entity/effect）。
+ * 内置资产也是按 CHelper URL 下载的真实贴图。没有映射的 ID 不显示图标，
+ * 绝不自行拼 Wiki 地址、绝不占位符、绝不出错位。 */
 public class Icons {
     private static final LruCache<String, Bitmap> MEM = new LruCache<>(1500);
     private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();
@@ -30,13 +31,13 @@ public class Icons {
     private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
     private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile boolean mediaLoaded = false;
     private static volatile boolean warmed = false;
 
-    // CHelper URL 映射：id -> wiki 图片地址（block/item/entity/effect）
+    // CHelper URL 映射：id -> wiki 图片地址（严格优先，最高优先级）
     private static final Map<String, String> MEDIA_URL = new HashMap<>();
-    // 声音 URL 映射：soundId -> wiki 音频地址
+    // 声音 URL 映射：soundId -> wiki 音频地址（严格优先）
     private static final Map<String, String> SOUND_URL = new HashMap<>();
-    private static boolean mediaLoaded = false;
 
     static void ensureMedia(Context app) {
         if (mediaLoaded) return;
@@ -77,13 +78,14 @@ public class Icons {
         Context app = c.getApplicationContext();
         ensureMedia(app);
 
-        // 1. 优先内置：直接匹配 <id>.png
+        // 1. 优先内置：直接匹配 <id>.png（均按 CHelper URL 下载的真实贴图）
         Bitmap local = loadAsset(app, id);
         if (local != null) { MEM.put(id, local); return local; }
 
-        // 2. CHelper URL 映射：联网下载（后台，不阻塞 UI）
+        // 2. 只有 CHelper 映射里有 URL 才去联网下载，没有就不显示
         Long retry = RETRY_AT.get(id);
         if (retry != null && System.currentTimeMillis() < retry) return null;
+        if (!MEDIA_URL.containsKey(id)) { MISSING.add(id); return null; }
         if (!LOADING.add(id)) return null;
         POOL.execute(new Runnable() {
             public void run() {
@@ -97,19 +99,16 @@ public class Icons {
         return null;
     }
 
-    /** 返回声音文件：优先 CHelper 音频 URL，没有则返回 null。调用者负责下载/播放。 */
+    /** 返回声音文件 URL：严格来自 CHelper sound 映射，没有则返回 null。 */
     static String soundUrl(Context c, String soundId) {
         Context app = c.getApplicationContext();
         ensureMedia(app);
-        String u = SOUND_URL.get(soundId);
-        if (u != null) return u;
-        // 退回到直接构造 Wiki 地址
-        return "https://zh.minecraft.wiki/images/" + URLEncoder.encode(soundId) + ".ogg";
+        return SOUND_URL.get(soundId); // 严格 CHelper URL，没有就不播放
     }
 
     /** 预先登记内置图标名并后台预热。 */
     static void warm(Context c) {
-        if (warmed) return;
+        if (mediaLoaded && ! warmed) return;
         warmed = true;
         final Context app = c.getApplicationContext();
         POOL.execute(new Runnable() {
@@ -145,11 +144,11 @@ public class Icons {
     }
 
     private static Bitmap load(Context app, String id) {
-        // 1. 先读内置图标（直接匹配）
+        // 1. 先读内置图标（按 CHelper URL 下载的真实贴图）
         Bitmap asset = loadAsset(app, id);
         if (asset != null) return asset;
 
-        // 2. CHelper URL 映射：优先下载
+        // 2. CHelper URL 映射：优先下载（严格优先级最高）
         String url = MEDIA_URL.get(id);
         if (url != null) {
             byte[] data = fetch(url, 2 * 1024 * 1024);
@@ -162,35 +161,9 @@ public class Icons {
             }
         }
 
-        // 3. 磁盘缓存
-        File dir = new File(app.getCacheDir(), "icons");
-        File f = new File(dir, id + ".png");
-        if (f.exists()) {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
-            if (b != null) return b;
-        }
-
-        // 4. 联网下载：优先 Wiki Invicon，没有再走官方贴图
-        List<String> rel = new ArrayList<>();
-        rel.add("https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode("Invicon " + toWikiName(id) + ".png"));
-        rel.add("textures/items/" + id + ".png");
-        rel.add("textures/blocks/" + id + ".png");
-        rel.add("items/" + id + ".png");
-        rel.add("blocks/" + id + ".png");
-
-        byte[] data = null;
-        Online.Net.Res res = Online.Net.raceAll(rel, 2 * 1024 * 1024);
-        if (res.data != null) data = res.data;
-
-        if (data == null) {
-            MISSING.add(id);
-            return null;
-        }
-        Bitmap bm = decode(data);
-        if (bm != null) saveCache(app, id, data);
-        return bm;
+        // CHelper 映射里没有此 ID，不自行拼 Wiki 地址，直接放弃
+        MISSING.add(id);
+        return null;
     }
 
     private static byte[] fetch(String url, int limit) {
@@ -214,19 +187,5 @@ public class Icons {
             FileOutputStream out = new FileOutputStream(new File(dir, id + ".png"));
             try { out.write(data); } finally { out.close(); }
         } catch (Exception ignored) { }
-    }
-
-    /** 将物品 ID 转换为 Wiki 文件名格式：acacia_log -> Acacia Log */
-    private static String toWikiName(String id) {
-        StringBuilder sb = new StringBuilder();
-        String[] parts = id.split("_");
-        for (int i = 0; i < parts.length; i++) {
-            if (i > 0) sb.append(' ');
-            String p = parts[i];
-            if (p.isEmpty()) continue;
-            sb.append(Character.toUpperCase(p.charAt(0)));
-            if (p.length() > 1) sb.append(p.substring(1));
-        }
-        return sb.toString();
     }
 }
