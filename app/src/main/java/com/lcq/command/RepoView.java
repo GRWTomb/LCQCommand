@@ -82,48 +82,34 @@ public class RepoView extends FrameLayout {
         t.setGravity(Gravity.CENTER);
         t.setPadding(Ui.dp(c, 6), Ui.dp(c, 3), Ui.dp(c, 4), Ui.dp(c, 3));
         t.setBackground(Ui.round(c, 0xFFE3F2FD, 8));
-        TextView x = Ui.text(c, "✕", 11, Ui.DANGER);
-        x.setGravity(Gravity.CENTER);
-        x.setPadding(Ui.dp(c, 2), Ui.dp(c, 1), Ui.dp(c, 2), Ui.dp(c, 1));
-        Ui.press(x, onRemove);
         row.addView(t);
-        row.addView(x);
+        // 只有传入删除回调时才显示小叉，否则只读展示（避免空回调点击崩溃）
+        if (onRemove != null) {
+            TextView x = Ui.text(c, "✕", 11, Ui.DANGER);
+            x.setGravity(Gravity.CENTER);
+            x.setPadding(Ui.dp(c, 3), Ui.dp(c, 1), Ui.dp(c, 3), Ui.dp(c, 1));
+            Ui.press(x, onRemove);
+            row.addView(x);
+        }
         return row;
     }
 
-    /** 标签编辑区：显示已有标签药丸（可删除），下方给两个默认预设标签快捷按钮，再下方是自定义输入框+添加。 */
+    /** 标签编辑区：显示已有标签药丸（可删除），下方是自定义输入框+添加。 */
     private LinearLayout tagEditor(Context ctx, List<String> tags) {
         LinearLayout box = Ui.column(ctx);
         box.setPadding(0, Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8));
 
         LinearLayout chips = Ui.row(ctx);
         chips.setOrientation(LinearLayout.HORIZONTAL);
-        for (String tag : tags) {
-            chips.addView(tagChip(tag, () -> {
-                tags.remove(tag);
-                rebuildChips(chips, tags);
-            }));
-        }
         box.addView(chips);
 
-        // 两个默认预设标签快捷按钮
-        LinearLayout presets = Ui.row(ctx);
-        for (String def : DEFAULT_TAGS) {
-            TextView btn = Ui.button(ctx, "+ " + def, false, () -> {
-                if (!tags.contains(def)) tags.add(def);
-                rebuildChips(chips, tags);
-            });
-            btn.setTextSize(12);
-            btn.setPadding(Ui.dp(ctx, 8), Ui.dp(ctx, 5), Ui.dp(ctx, 8), Ui.dp(ctx, 5));
-            btn.setBackground(Ui.round(ctx, 0xFFF7F8FA, 10));
-            presets.addView(btn, Ui.margins(ctx, -2, -2, 6, 0, 0, 0));
-        }
-        box.addView(presets, Ui.margins(ctx, -1, -2, 0, 8, 0, 0));
+        // 重建芯片：始终带删除回调，避免重建后失去交互
+        rebuildChips(chips, tags);
 
         // 自定义输入框 + 添加
         LinearLayout custom = Ui.row(ctx);
         EditText et = new EditText(ctx);
-        et.setHint("自定义标签（可留空）");
+        et.setHint("输入标签内容（不填则不加）");
         et.setTextSize(12);
         et.setTextColor(Ui.TEXT); et.setHintTextColor(Ui.SUB);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -133,26 +119,41 @@ public class RepoView extends FrameLayout {
         custom.addView(et, Ui.weight());
         TextView add = Ui.button(ctx, "添加", true, () -> {
             String s = et.getText().toString().trim();
-            if (!s.isEmpty() && !tags.contains(s)) {
-                tags.add(s);
-                et.setText("");
-                rebuildChips(chips, tags);
-            }
+            if (s.isEmpty()) { Ui.toast(ctx, "请先输入标签内容"); return; }
+            if (tags.contains(s)) { Ui.toast(ctx, "该标签已存在"); return; }
+            tags.add(s);
+            et.setText("");
+            rebuildChips(chips, tags);
         });
         custom.addView(add, Ui.margins(ctx, -2, -2, 6, 0, 0, 0));
         box.addView(custom, Ui.margins(ctx, -1, -2, 0, 6, 0, 0));
         return box;
     }
 
-    private static void rebuildChips(LinearLayout chips, List<String> tags) {
+    /** 两个默认标签一键添加：输入框 / 命令方块。 */
+    private LinearLayout defaultTagRow(Context ctx, List<String> tags, LinearLayout chips) {
+        LinearLayout row = Ui.row(ctx);
+        for (String def : DEFAULT_TAGS) {
+            TextView btn = Ui.button(ctx, def, false, () -> {
+                if (tags.contains(def)) { Ui.toast(ctx, "「" + def + "」已经加过了"); return; }
+                tags.add(def);
+                rebuildChips(chips, tags);
+            });
+            btn.setTextSize(12);
+            btn.setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 6), Ui.dp(ctx, 12), Ui.dp(ctx, 6));
+            row.addView(btn, Ui.margins(ctx, -2, -2, 0, 0, 8, 0));
+        }
+        return row;
+    }
+
+    /** 按标签列表重建药丸，每个药丸自带删除回调。 */
+    private void rebuildChips(LinearLayout chips, List<String> tags) {
         chips.removeAllViews();
-        for (String tag : tags) {
-            // 需要重新构建带移除回调的药丸，这里简化：仅显示文本
-            TextView t = Ui.text(chips.getContext(), "[" + tag + "]", 11, 0xFF00ACC1);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(chips.getContext(), 6), Ui.dp(chips.getContext(), 3), Ui.dp(chips.getContext(), 4), Ui.dp(chips.getContext(), 3));
-            t.setBackground(Ui.round(chips.getContext(), 0xFFE3F2FD, 8));
-            chips.addView(t);
+        for (String tag : new ArrayList<>(tags)) {
+            chips.addView(tagChip(tag, () -> {
+                tags.remove(tag);
+                rebuildChips(chips, tags);
+            }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
         }
     }
 
@@ -281,22 +282,16 @@ public class RepoView extends FrameLayout {
         page(scroll(body), () -> showGroupMenu(g));
     }
 
-    /** 编辑栏目的标签（无上限，默认给“输入框”“命令方块”两个可选预设，可自定义）。 */
+    /** 编辑栏目的标签（无上限，可自定义，可留空）。 */
     private void editGroupTags(Share.Group g) {
         LinearLayout body = Ui.column(c);
         body.addView(titleBar("栏目标签", () -> showGroupMenu(g)));
-        body.addView(Ui.text(c, "已有标签：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "已有标签（点 ✕ 删除）：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout chips = Ui.row(c);
-        for (String tag : g.tags) {
-            chips.addView(tagChip(tag, () -> {
-                g.tags.remove(tag);
-                rebuildChips(chips, g.tags);
-            }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
-        }
+        rebuildChips(chips, g.tags);
         body.addView(chips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        body.addView(Ui.text(c, "快速添加：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
-        body.addView(tagPresets(g.tags), Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        body.addView(Ui.text(c, "自定义标签：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "添加标签：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(defaultTagRow(c, g.tags, chips), Ui.margins(c, -1, -2, 0, 4, 0, 6));
         EditText et = new EditText(c);
         et.setHint("输入标签内容");
         et.setTextSize(13);
@@ -308,31 +303,16 @@ public class RepoView extends FrameLayout {
         body.addView(et, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         body.addView(Ui.button(c, "添加标签", true, () -> {
             String s = et.getText().toString().trim();
-            if (!s.isEmpty() && !g.tags.contains(s)) {
-                g.tags.add(s);
-                et.setText("");
-                rebuildChips(chips, g.tags);
-            }
+            if (s.isEmpty()) { Ui.toast(c, "请先输入标签内容"); return; }
+            if (g.tags.contains(s)) { Ui.toast(c, "该标签已存在"); return; }
+            g.tags.add(s);
+            et.setText("");
+            rebuildChips(chips, g.tags);
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
         body.addView(Ui.button(c, "保存标签", true, () -> {
             commit(); showList();
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
         page(scroll(body), () -> showGroupMenu(g));
-    }
-
-    /** 两个默认预设标签快捷按钮。 */
-    private LinearLayout tagPresets(List<String> tags) {
-        LinearLayout row = Ui.row(c);
-        for (String def : DEFAULT_TAGS) {
-            TextView btn = Ui.button(c, "+ " + def, false, () -> {
-                if (!tags.contains(def)) tags.add(def);
-            });
-            btn.setTextSize(12);
-            btn.setPadding(Ui.dp(c, 8), Ui.dp(c, 5), Ui.dp(c, 8), Ui.dp(c, 5));
-            btn.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-            row.addView(btn, Ui.margins(c, -2, -2, 6, 0, 0, 0));
-        }
-        return row;
     }
 
     private void showDetail(Share.Group g) {
@@ -396,16 +376,11 @@ public class RepoView extends FrameLayout {
         Share.Entry e = g.cmds.get(at);
         EditText ce = field(e.content == null ? "" : e.content, "指令");
         body.addView(ce, Ui.margins(c, -1, -2, 0, 10, 0, 10));
-        body.addView(Ui.text(c, "标签（无上限，可自定义）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout chips = Ui.row(c);
-        for (String tag : e.tags) {
-            chips.addView(tagChip(tag, () -> {
-                e.tags.remove(tag);
-                rebuildChips(chips, e.tags);
-            }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
-        }
+        rebuildChips(chips, e.tags);
         body.addView(chips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        body.addView(tagPresets(e.tags), Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(defaultTagRow(c, e.tags, chips), Ui.margins(c, -1, -2, 0, 4, 0, 6));
         EditText et = new EditText(c);
         et.setHint("输入标签内容");
         et.setTextSize(13);
@@ -419,11 +394,11 @@ public class RepoView extends FrameLayout {
                 Ui.button(c, "粘贴", false, () -> ce.getText().insert(Math.max(0, ce.getSelectionEnd()), Ui.paste(c))),
                 Ui.button(c, "添加标签", false, () -> {
                     String s = et.getText().toString().trim();
-                    if (!s.isEmpty() && !e.tags.contains(s)) {
-                        e.tags.add(s);
-                        et.setText("");
-                        rebuildChips(chips, e.tags);
-                    }
+                    if (s.isEmpty()) { Ui.toast(c, "请先输入标签内容"); return; }
+                    if (e.tags.contains(s)) { Ui.toast(c, "该标签已存在"); return; }
+                    e.tags.add(s);
+                    et.setText("");
+                    rebuildChips(chips, e.tags);
                 }),
                 Ui.button(c, "保存", true, () -> {
                     e.content = value(ce).isEmpty() ? null : value(ce);
@@ -451,16 +426,13 @@ public class RepoView extends FrameLayout {
         screen.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         screen.addView(intro, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         // 栏目标签
-        screen.addView(Ui.text(c, "标签（无上限，可自定义）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        screen.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout gChips = Ui.row(c);
-        for (String tag : g.tags) {
-            gChips.addView(tagChip(tag, () -> {
-                g.tags.remove(tag);
-                rebuildChips(gChips, g.tags);
-            }), Ui.margins(c, -2, -2, 6, 0, 0, 0));
-        }
+        if (g != null) rebuildChips(gChips, g.tags);
         screen.addView(gChips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        screen.addView(tagPresets(g.tags), Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        // 新建栏目时 g 为 null，用一个临时列表承载标签
+        final List<String> tagStore = (g == null) ? new ArrayList<>() : g.tags;
+        screen.addView(defaultTagRow(c, tagStore, gChips), Ui.margins(c, -1, -2, 0, 4, 0, 6));
         EditText gEt = new EditText(c);
         gEt.setHint("输入标签内容");
         gEt.setTextSize(13);
@@ -470,6 +442,15 @@ public class RepoView extends FrameLayout {
         gEt.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
         gEt.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         screen.addView(gEt, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        TextView gAdd = Ui.button(c, "添加标签", false, () -> {
+            String s = gEt.getText().toString().trim();
+            if (s.isEmpty()) { Ui.toast(c, "请先输入标签内容"); return; }
+            if (tagStore.contains(s)) { Ui.toast(c, "该标签已存在"); return; }
+            tagStore.add(s);
+            gEt.setText("");
+            rebuildChips(gChips, tagStore);
+        });
+        screen.addView(gAdd, Ui.margins(c, -1, -2, 0, 6, 0, 0));
         body.addView(screen);
         ScrollView sv = scroll(body);
         screen.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -491,7 +472,7 @@ public class RepoView extends FrameLayout {
                     List<String> cmds = new ArrayList<>();
                     for (EditText f : fields) if (!value(f).isEmpty()) cmds.add(value(f));
                     if (cmds.isEmpty()) { Ui.toast(c, "请至少填写一条指令"); return; }
-                    askName(g, cmds, value(intro), new ArrayList<>(g.tags), screen);
+                    askName(g, cmds, value(intro), new ArrayList<>(tagStore), screen);
                 })), Ui.margins(c, -1, -2, 0, 6, 0, 0));
         page(screen, this::showList);
     }

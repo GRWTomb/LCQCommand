@@ -155,7 +155,18 @@ stop ?<目标:sel>
 @@camera|相机视角
 <目标:sel> set <视角:enum:minecraft:first_person=第一人称,minecraft:third_person=第三人称背后,minecraft:third_person_front=第三人称正面,minecraft:free=自由相机>
 <目标:sel> clear
-<目标:sel> fade
+<目标:sel> fade <淡入时长:float:0> <保持时长:float:0> <淡出时长:float:0> <颜色:enum:red=红,black=黑,white=白>
+<目标:sel> fade time <淡入时长:float:0> <保持时长:float:0> <淡出时长:float:0>
+<目标:sel> fade color <颜色:enum:red=红,black=黑,white=白>
+<目标:sel> fade <淡入时长:float:0> <保持时长:float:0> <淡出时长:float:0> <颜色:enum:red=红,black=黑,white=白> <是否暂停:bool:false>
+<目标:sel> pos <坐标:pos>
+<目标:sel> pos <坐标:pos> <旋转方式:enum:0=绝对,1=相对,2=看向玩家>
+<目标:sel> rot <水平:float:0,180> <垂直:float:0,90>
+<目标:sel> shake <强度:float:0.5> <秒数:float:1>
+<目标:sel> attach <实体:sel>
+<目标:sel> detach
+<目标:sel> view <视图:enum:first_person=第一人称,third_person=第三人称,third_person_front=第三人称正面>
+<目标:sel> view <视图:enum:first_person=第一人称,third_person=第三人称,third_person_front=第三人称正面> <是否缓动:bool:true>
 @@inputpermission|操作权限
 set <目标:sel> <权限:enum:camera=视角,movement=移动,jump=跳跃,sneak=潜行> <状态:enum:enabled=允许,disabled=禁止>
 query <目标:sel> <权限:enum:camera=视角,movement=移动>
@@ -207,3 +218,20 @@ change <NPC:sel> <场景:text> ?<玩家:sel>
 <地址:text>
 @@wsserver|连接WebSocket服务器
 <地址:text>
+@@ability|赋予或撤销玩家能力
+<玩家:sel> <能力:enum:worldbuilder=世界建造者,mayfly=允许飞行,mute=禁言,flySpeed=飞行速度,walkSpeed=行走速度> <是否开启:bool:true>
+<玩家:sel> <能力:enum:worldbuilder=世界建造者,mayfly=允许飞行,mute=禁言,flySpeed=飞行速度,walkSpeed=行走速度> <是否开启:bool:false>
+@@opacity|设置玩家屏幕不透明度
+<玩家:sel> <不透明度:float:1>
+@@permission|设置玩家权限等级
+<玩家:sel> <权限:enum:visitor=访客,member=成员,operator=管理员,custom=自定义>
+@@reload|重新加载所有行为包和函数
+-
+@@changesetting|修改世界设置
+<设置项:enum:allow-cheats=允许作弊,commandblock-enabled=启用命令方块> <值:bool:true>
+@@reconnect|断开并重新连接服务器
+-
+@@transfer|把玩家转移到其他服务器
+<服务器地址:text> ?<端口:int:19132>
+@@debug|调试命令
+<子命令:enum:start=开始,stop=停止,function=函数>

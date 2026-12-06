@@ -259,12 +259,25 @@ public class Cmd {
             String q = head.s.startsWith("/") ? head.s.substring(1) : head.s;
             int from = head.start + (head.s.startsWith("/") ? 1 : 0);
             String lead = input.substring(0, from).trim().isEmpty() ? "/" : "";
+            String ql = q.toLowerCase(Locale.ROOT);
+            List<Map.Entry<String, String>> prefix = new ArrayList<>();
+            List<Map.Entry<String, String>> abbr = new ArrayList<>();
+            List<Map.Entry<String, String>> contains = new ArrayList<>();
             for (Map.Entry<String, String> e : names.entrySet()) {
-                if (e.getKey().toLowerCase(Locale.ROOT).startsWith(q.toLowerCase(Locale.ROOT))
-                        || (!q.isEmpty() && initials(e.getKey()).startsWith(q.toLowerCase(Locale.ROOT)))
-                        || (!q.isEmpty() && e.getValue().contains(q)))
-                    r.list.add(new Sug(e.getKey(), e.getValue(), lead + e.getKey(), true, from));
+                String k = e.getKey().toLowerCase(Locale.ROOT);
+                if (ql.isEmpty() || k.startsWith(ql)) prefix.add(e);
+                else if (!q.isEmpty() && initials(e.getKey()).startsWith(ql)) abbr.add(e);
+                else if (!q.isEmpty() && e.getValue().contains(q)) contains.add(e);
             }
+            Comparator<Map.Entry<String, String>> byName =
+                    Comparator.comparing(x -> x.getKey().toLowerCase(Locale.ROOT));
+            prefix.sort(byName); abbr.sort(byName); contains.sort(byName);
+            for (Map.Entry<String, String> e : prefix)
+                r.list.add(new Sug(e.getKey(), e.getValue(), lead + e.getKey(), true, from));
+            for (Map.Entry<String, String> e : abbr)
+                r.list.add(new Sug(e.getKey(), e.getValue() + " · 首字母匹配", lead + e.getKey(), true, from));
+            for (Map.Entry<String, String> e : contains)
+                r.list.add(new Sug(e.getKey(), e.getValue(), lead + e.getKey(), true, from));
             r.hint = "选择或输入指令，支持中文搜索";
             return;
         }
@@ -583,14 +596,22 @@ public class Cmd {
         String namespace = "";
         if (k.startsWith("minecraft:")) { namespace = "minecraft:"; k = k.substring(10); }
         boolean latin = isAscii(q);
+        // 三档：前缀匹配（最前）→ 中文前缀/首字母 → 仅包含（最后）
         List<String[]> primary = new ArrayList<>(), abbr = new ArrayList<>(), contains = new ArrayList<>();
         synchronized (this) {
             for (String[] e : l) {
                 String id = e[0].toLowerCase(Locale.ROOT);
-                if (k.isEmpty() || id.startsWith(k) || (!latin && e[1].startsWith(q))) primary.add(e);
-                else if (latin) {
-                    if (k.length() >= 2 && id.charAt(0) == k.charAt(0) && initials(e[0]).startsWith(k)) abbr.add(e);
-                } else if (e[1].contains(q)) contains.add(e);
+                if (k.isEmpty()) { primary.add(e); continue; }
+                if (id.startsWith(k) || (!latin && e[1].startsWith(q))) { primary.add(e); continue; }
+                if (!latin && e[1].contains(q)) { contains.add(e); continue; }
+                if (latin) {
+                    // 英文：只把"包含该片段"的放最后，不再让首字母缩写插到前缀前面
+                    int at = id.indexOf(k);
+                    if (at > 0) { contains.add(e); continue; }
+                    if (k.length() >= 2 && id.charAt(0) == k.charAt(0) && initials(e[0]).startsWith(k)) {
+                        contains.add(e);
+                    }
+                }
             }
         }
         Comparator<String[]> byId = Comparator.comparing(a -> a[0].toLowerCase(Locale.ROOT));

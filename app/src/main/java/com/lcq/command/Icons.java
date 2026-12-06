@@ -16,20 +16,30 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** 物品/方块图标：内存缓存 → 磁盘缓存 → 联网下载。下载失败时不显示图标，不影响输入。 */
+/** 物品/方块图标：内置资源 → 内存缓存 → 磁盘缓存 → 联网下载。
+ *  内置图标直接同步解码返回，列表首屏不掉帧、不闪烁。 */
 public class Icons {
-    private static final LruCache<String, Bitmap> MEM = new LruCache<>(500);
+    private static final LruCache<String, Bitmap> MEM = new LruCache<>(1500);
     private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();      // 确认没有这个图标
     private static final Map<String, Long> RETRY_AT = new ConcurrentHashMap<>();   // 网络失败，稍后重试
     private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
+    private static final Set<String> BUILTIN = ConcurrentHashMap.newKeySet();      // 已确认打包在 APK 内
     private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile boolean warmed = false;
 
-    /** 立即返回已有图标；没有则在后台加载，加载完成后在主线程调用 onLoaded。 */
+    /** 立即返回已有图标；内置图标同步解码。其余在后台加载，完成后主线程回调 onLoaded。 */
     static Bitmap get(Context c, final String id, final Runnable onLoaded) {
         Bitmap b = MEM.get(id);
         if (b != null) return b;
         if (MISSING.contains(id)) return null;
+
+        // 内置图标：同步读取，保证列表滚动时不闪、不延迟
+        if (BUILTIN.contains(id)) {
+            Bitmap local = loadAsset(c, id);
+            if (local != null) { MEM.put(id, local); return local; }
+        }
+
         Long retry = RETRY_AT.get(id);
         if (retry != null && System.currentTimeMillis() < retry) return null;
         if (!LOADING.add(id)) return null;
@@ -46,16 +56,48 @@ public class Icons {
         return null;
     }
 
-    private static Bitmap load(Context app, String id) {
-        // 1. 先读内置图标（随 APK 打包，安装后即可显示，无需联网下载）
+    /** 预先登记内置图标名并后台预热，避免首次进列表时逐个解码。 */
+    static void warm(Context c) {
+        if (warmed) return;
+        warmed = true;
+        final Context app = c.getApplicationContext();
+        POOL.execute(new Runnable() {
+            public void run() {
+                try {
+                    String[] list = app.getAssets().list("builtin_icons");
+                    if (list == null) return;
+                    for (String f : list) {
+                        if (!f.endsWith(".png")) continue;
+                        String id = f.substring(0, f.length() - 4);
+                        BUILTIN.add(id);
+                        if (MEM.get(id) == null) {
+                            Bitmap b = loadAsset(app, id);
+                            if (b != null) MEM.put(id, b);
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** 只读 assets，不联网。 */
+    private static Bitmap loadAsset(Context app, String id) {
         try {
             java.io.InputStream is = app.getAssets().open("builtin_icons/" + id + ".png");
-            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-            o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
-            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(is, null, o);
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap b = BitmapFactory.decodeStream(is, null, o);
             try { is.close(); } catch (Exception ignored) {}
-            if (b != null) return b;
-        } catch (Exception ignored) { }
+            return b;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Bitmap load(Context app, String id) {
+        // 1. 先读内置图标（随 APK 打包，安装后即可显示，无需联网下载）
+        Bitmap asset = loadAsset(app, id);
+        if (asset != null) { BUILTIN.add(id); return asset; }
 
         File dir = new File(app.getCacheDir(), "icons");
         File f = new File(dir, id + ".png");

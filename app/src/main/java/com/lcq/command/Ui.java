@@ -44,6 +44,7 @@ public class Ui {
 
     /** 点击时的缩放动效。 */
     public static void press(View v, final Runnable action) {
+        if (action == null) return;
         v.setClickable(true);
         v.setOnTouchListener((view, e) -> {
             int a = e.getActionMasked();

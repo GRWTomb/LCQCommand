@@ -43,6 +43,7 @@ public class LookupView extends LinearLayout {
 
     public LookupView(Context c) {
         super(c);
+        Icons.warm(c);
         setOrientation(VERTICAL);
         syntax = Ui.text(c, "", 13, Ui.TEXT);
         syntax.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 4));
@@ -106,17 +107,17 @@ public class LookupView extends LinearLayout {
                     iv.setVisibility(View.GONE);
                 } else {
                     iv.setVisibility(View.VISIBLE);
+                    iv.clearColorFilter();
                     android.graphics.Bitmap bm = Icons.get(c, s.icon, new Runnable() {
                         public void run() { iconLoaded(); }
                     });
                     if (bm != null) {
                         android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(c.getResources(), bm);
-                        d.setFilterBitmap(false); // 像素图标放大时保持清晰
+                        d.setFilterBitmap(false); // 像素图标放大时保持锐利
                         iv.setImageDrawable(d);
                     } else {
-                        // 联网/缓存中还没有图标时，用占位符代替，避免列表留白
-                        iv.setImageResource(android.R.drawable.ic_menu_info_details);
-                        iv.setColorFilter(0xFFB0BEC5);
+                        // 还没有图标就留空，避免闪出系统占位图
+                        iv.setImageDrawable(null);
                     }
                 }
                 return v;

@@ -141,24 +141,14 @@ public class MainActivity extends Activity {
         page(f, true, p::back);
     }
 
-    private View option(String title, String sub, Runnable r) {
-        return option(title, sub, r, -1);
-    }
-
     /** title 前加一个小图标（resId 为 -1 时不显示），整行可点击跳转。 */
-    private View option(String title, String sub, Runnable r, int iconRes) {
+    private View option(String title, String sub, Runnable r) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setBackground(Ui.round(this, 0xF2FFFFFF, 18));
         int p = Ui.dp(this, 16);
         l.setPadding(p, p, p, p);
-        if (iconRes >= 0) {
-            ImageView iv = new ImageView(this);
-            iv.setImageResource(iconRes);
-            iv.setColorFilter(0xFF00ACC1);
-            l.addView(iv, Ui.margins(this, -2, -2, 8, 0, 0, 0));
-        }
         LinearLayout txt = Ui.column(this);
         txt.addView(Ui.text(this, title, 17, Ui.TEXT));
         txt.addView(Ui.text(this, sub, 13, Ui.SUB), Ui.margins(this, -1, -2, 0, 6, 0, 0));
@@ -172,7 +162,7 @@ public class MainActivity extends Activity {
         View[] v = {
                 option("设置", "悬浮窗大小、透明度、自定义图片和动图", this::showSettings),
                 option("赞助支持", "独立开发者，希望有能力的朋友可以赞助支持，感谢您的每一份鼓励", this::showDonate),
-                option("加入我们的 QQ 交流群", "群号 " + QQ, this::joinGroup, android.R.drawable.ic_menu_myplaces)};
+                option("加入我们的 QQ 交流群", "群号 " + QQ, this::joinGroup)};
         for (int i = 0; i < v.length; i++) {
             l.addView(v[i], Ui.margins(this, -1, -2, 0, 0, 0, 14));
             Ui.enter(v[i], i * 70);
@@ -209,17 +199,15 @@ public class MainActivity extends Activity {
         page(scroll(l), false, this::showMore);
     }
 
-    /** 赞赏码长按悬浮窗菜单：保存图片 / 跳转微信扫一扫。 */
+    /** 赞赏码长按悬浮窗菜单：只保留保存到本机。 */
     private void showDonateMenu() {
         LinearLayout menu = Ui.column(this);
         menu.setBackground(Ui.round(this, 0xFFFFFFFF, 16));
         menu.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
 
         TextView save = menuItem("保存到本机", false);
-        TextView scan = menuItem("跳转微信扫一扫", false);
         TextView cancel = menuItem("取消", true);
         menu.addView(save, Ui.lp(-1, Ui.dp(this, 48)));
-        menu.addView(scan, Ui.margins(this, -1, Ui.dp(this, 48), 0, 8, 0, 0));
         menu.addView(cancel, Ui.margins(this, -1, Ui.dp(this, 48), 0, 8, 0, 0));
 
         Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_Light_Dialog_MinWidth);
@@ -228,7 +216,6 @@ public class MainActivity extends Activity {
         d.setCanceledOnTouchOutside(true);
 
         save.setOnClickListener(v -> { d.dismiss(); saveDonateImage(); });
-        scan.setOnClickListener(v -> { d.dismiss(); openWeChatScan(); });
         cancel.setOnClickListener(v -> d.dismiss());
         d.show();
     }
@@ -273,16 +260,6 @@ public class MainActivity extends Activity {
             Ui.toast(this, "已保存到相册");
         } catch (Exception e) {
             Ui.toast(this, "保存失败：" + e.getMessage());
-        }
-    }
-
-    /** 长按后尝试打开微信扫一扫。 */
-    private void openWeChatScan() {
-        try {
-            // 微信扫一扫通用深链
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("weixin://scanqrcode")));
-        } catch (Exception e) {
-            Ui.toast(this, "未检测到微信或无法打开扫一扫，请先安装微信");
         }
     }
 
