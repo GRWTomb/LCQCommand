@@ -234,4 +234,4 @@ change <NPC:sel> <场景:text> ?<玩家:sel>
 @@transfer|把玩家转移到其他服务器
 <服务器地址:text> ?<端口:int:19132>
 @@debug|调试命令
-<子命令:enum:start=开始,stop=停止,function=函数>
+<操作:enum:start=开始,stop=停止,function=函数>

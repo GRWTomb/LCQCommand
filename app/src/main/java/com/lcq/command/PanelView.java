@@ -66,7 +66,7 @@ public class PanelView extends FrameLayout {
         swap(repo, "仓库", true);
     }
 
-    private void showLookup() { swap(lookup, "指令查询", false); }
+    private void showLookup() { lookup.randomizeHint(); swap(lookup, "指令查询", false); }
 
     public void back() {
         if (title.getText().toString().equals("仓库")) { if (!repo.goBack()) showLookup(); }

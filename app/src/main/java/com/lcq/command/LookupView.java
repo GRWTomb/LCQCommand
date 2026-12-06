@@ -52,7 +52,7 @@ public class LookupView extends LinearLayout {
         hint.setPadding(Ui.dp(c, 4), Ui.dp(c, 4), 0, Ui.dp(c, 4));
 
         input = new EditText(c);
-        input.setHint("输入指令或中文搜索");
+        input.setHint(Tips.next());
         input.setTextSize(14); input.setTextColor(Ui.TEXT); input.setHintTextColor(Ui.SUB);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -108,16 +108,16 @@ public class LookupView extends LinearLayout {
                 } else {
                     iv.setVisibility(View.VISIBLE);
                     iv.clearColorFilter();
+                    iv.setTag(s.icon); // 复用视图时标记当前应显示的图标，防止错位
+                    final ImageView target = iv;
                     android.graphics.Bitmap bm = Icons.get(c, s.icon, new Runnable() {
                         public void run() { iconLoaded(); }
                     });
                     if (bm != null) {
-                        android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(c.getResources(), bm);
-                        d.setFilterBitmap(false); // 像素图标放大时保持锐利
-                        iv.setImageDrawable(d);
+                        setIcon(target, bm);
                     } else {
-                        // 还没有图标就留空，避免闪出系统占位图
-                        iv.setImageDrawable(null);
+                        // 图标还在后台加载：先留空，加载完成后由 iconLoaded 触发重绘回填
+                        target.setImageDrawable(null);
                     }
                 }
                 return v;
@@ -168,6 +168,14 @@ public class LookupView extends LinearLayout {
         }, 120);
     }
 
+    /** 把位图贴到 ImageView 上，像素图标放大时保持锐利。 */
+    private void setIcon(ImageView iv, android.graphics.Bitmap bm) {
+        android.graphics.drawable.BitmapDrawable d =
+                new android.graphics.drawable.BitmapDrawable(getContext().getResources(), bm);
+        d.setFilterBitmap(false);
+        iv.setImageDrawable(d);
+    }
+
     private static LayoutParams weightGap(Context c) {
         LayoutParams p = Ui.weight(); p.leftMargin = Ui.dp(c, 6); return p;
     }
@@ -187,6 +195,9 @@ public class LookupView extends LinearLayout {
         input.setSelection(Math.min(at, input.length()));
         refresh();
     }
+
+    /** 每次展示悬浮窗时换一条提示语。 */
+    void randomizeHint() { input.setHint(Tips.next()); }
 
     private void refresh() {
         String current = input.getText().toString().substring(0, cursor());

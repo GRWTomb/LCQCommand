@@ -30,6 +30,7 @@ public class Icons {
 
     /** 立即返回已有图标；内置图标同步解码。其余在后台加载，完成后主线程回调 onLoaded。 */
     static Bitmap get(Context c, final String id, final Runnable onLoaded) {
+        if (APP == null) APP = c.getApplicationContext();   // 别名表兜底
         Bitmap b = MEM.get(id);
         if (b != null) return b;
         if (MISSING.contains(id)) return null;
@@ -61,8 +62,10 @@ public class Icons {
         if (warmed) return;
         warmed = true;
         final Context app = c.getApplicationContext();
+        APP = app;              // 别名表在后台线程按需读，必须有这个引用
         POOL.execute(new Runnable() {
             public void run() {
+                loadAlias();
                 try {
                     String[] list = app.getAssets().list("builtin_icons");
                     if (list == null) return;
@@ -80,9 +83,39 @@ public class Icons {
         });
     }
 
-    /** 只读 assets，不联网。 */
-    private static Bitmap loadAsset(Context app, String id) {
+    private static final Map<String, String> ALIAS = new ConcurrentHashMap<>();
+    private static volatile boolean aliasLoaded;
+
+    /** 随包的图标别名表：id=真实贴图相对路径。Bedrock 的贴图名和物品 ID 常不一致。 */
+    static String alias(String id) {
+        loadAlias();
+        return ALIAS.get(id);
+    }
+
+    private static synchronized void loadAlias() {
+        if (aliasLoaded) return;
+        aliasLoaded = true;
+        // 由 Icons.warm() 在后台线程调用，这里不碰 UI
+        Context app = APP;
+        if (app == null) return;
         try {
+            java.io.InputStream is = app.getAssets().open("online/icon_alias.txt");
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(is, "UTF-8"));
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                int i = line.indexOf('=');
+                if (i > 0) ALIAS.put(line.substring(0, i), line.substring(i + 1));
+            }
+            br.close();
+        } catch (Throwable ignored) { }
+    }
+
+    private static volatile android.content.Context APP;
+
+    /** 只读 assets，不联网。 */
+    private static Bitmap loadAsset(Context app, String id) {        try {
             java.io.InputStream is = app.getAssets().open("builtin_icons/" + id + ".png");
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
@@ -108,9 +141,20 @@ public class Icons {
             if (b != null) return b;
         }
         List<String> rel = new ArrayList<>();
+        // 随包的别名表：Bedrock 的贴图名和物品 ID 经常对不上（beef → beef_raw）
+        String alias = alias(id);
+        if (alias != null) {
+            if (alias.startsWith("builtin:")) {
+                // 复用已有内置贴图（台阶用基体方块、双台阶用单台阶等）
+                Bitmap shared = loadAsset(app, alias.substring(8));
+                if (shared != null) { BUILTIN.add(id); return shared; }
+            } else {
+                rel.add(alias);
+            }
+        }
         String p = Online.ICON_PATH.get(id);
         if (p != null) {
-            rel.add(p + ".png");
+            rel.add(p.endsWith(".png") ? p : p + ".png");
             // 兼容 textures 里只写了文件名不含目录的情况
             String only = p.substring(p.lastIndexOf('/') + 1);
             rel.add("textures/items/" + only + ".png");
@@ -118,6 +162,10 @@ public class Icons {
         }
         rel.add("textures/items/" + id + ".png");
         rel.add("textures/blocks/" + id + ".png");
+        rel.add("textures/items/" + id + "_side.png");
+        rel.add("textures/blocks/" + id + "_side.png");
+        rel.add("textures/items/" + id + "_top.png");
+        rel.add("textures/blocks/" + id + "_top.png");
         rel.add("textures/item/" + id + ".png");
         rel.add("textures/block/" + id + ".png");
         rel.add("items/" + id + ".png");
@@ -125,23 +173,19 @@ public class Icons {
 
         boolean netError = false;
         byte[] data = null;
-        for (String r : rel) {
-            for (String base : Online.BASES) {
-                Online.Net.Res res = Online.Net.get(base + r, 2 * 1024 * 1024);
-                if (res.data != null) { data = res.data; break; }
-                if (res.error) netError = true;
-                else break; // 404：这个镜像上没有，换下一个路径，不必再试另一个镜像
-            }
-            if (data != null) break;
-        }
-        if (data == null) { // 最后备选：Minecraft Wiki 的物品图标
+        // 所有候选路径 × 所有镜像并发请求，谁先拿到有效图片就用谁。
+        // 这样最坏情况只等一次超时，而不是「路径数 × 镜像数」轮。
+        Online.Net.Res res = Online.Net.raceAll(rel, 2 * 1024 * 1024);
+        if (res.data != null) data = res.data;
+        else if (res.error) netError = true;
+        if (data == null) { // 最后备选：Minecraft Wiki 的物品图标（会跟随重定向）
             StringBuilder title = new StringBuilder("Invicon");
             for (String w : id.split("_")) {
                 if (w.isEmpty()) continue;
                 title.append('_').append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
             }
-            Online.Net.Res res = Online.Net.get("https://minecraft.wiki/w/Special:FilePath/" + title + ".png", 1024 * 1024);
-            if (res.data != null) data = res.data; else if (res.error) netError = true;
+            Online.Net.Res w = Online.Net.get("https://minecraft.wiki/w/Special:FilePath/" + title + ".png", 1024 * 1024);
+            if (w.data != null) data = w.data; else if (w.error) netError = true;
         }
         if (data == null) {
             if (netError) RETRY_AT.put(id, System.currentTimeMillis() + 30000L);

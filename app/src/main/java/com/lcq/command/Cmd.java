@@ -74,6 +74,33 @@ public class Cmd {
         LIT_CN.put("deop", "撤销管理员");
         LIT_CN.put("kick", "踢出玩家");
         LIT_CN.put("query", "查询");
+        LIT_CN.put("attach", "附接");
+        LIT_CN.put("detach", "分离");
+        LIT_CN.put("biome", "生物群系");
+        LIT_CN.put("circle", "圆形区域");
+        LIT_CN.put("color", "颜色");
+        LIT_CN.put("dummy", "占位（不计分）");
+        LIT_CN.put("give", "给予分数");
+        LIT_CN.put("loot", "战利品");
+        LIT_CN.put("matches", "匹配");
+        LIT_CN.put("objectives", "记分项");
+        LIT_CN.put("operation", "运算");
+        LIT_CN.put("players", "玩家");
+        LIT_CN.put("pos", "坐标");
+        LIT_CN.put("push", "推挤");
+        LIT_CN.put("random", "随机");
+        LIT_CN.put("replace", "替换");
+        LIT_CN.put("reset", "重置");
+        LIT_CN.put("rot", "旋转角");
+        LIT_CN.put("setdisplay", "设置显示位置");
+        LIT_CN.put("shake", "屏幕震动");
+        LIT_CN.put("slot.container", "容器槽位");
+        LIT_CN.put("spawn", "生成点");
+        LIT_CN.put("structure", "结构");
+        LIT_CN.put("test", "测试");
+        LIT_CN.put("time", "时间");
+        LIT_CN.put("times", "次数");
+        LIT_CN.put("view", "视角");
     }
     private final Map<String, List<List<Param>>> syntax = new HashMap<>();
     private final Map<String, List<String[]>> dict = new HashMap<>();
@@ -368,11 +395,35 @@ public class Cmd {
         }
     }
 
+    /** 字面量的中文含义：先查表，再按“动作+对象”拆词，最后用参数名兜底。 */
+    static String litCn(String id) {
+        if (id == null || id.isEmpty()) return "";
+        String cn = LIT_CN.get(id);
+        if (cn != null) return cn;
+        cn = LIT_CN.get(id.toLowerCase(java.util.Locale.ROOT));
+        if (cn != null) return cn;
+        String[] parts = id.split("_");
+        if (parts.length > 1) {
+            StringBuilder sb = new StringBuilder();
+            for (String part : parts) {
+                String t = LIT_CN.get(part);
+                if (t == null) { sb.setLength(0); break; }
+                sb.append(t);
+            }
+            if (sb.length() > 0) return sb.toString();
+        }
+        return id;
+    }
+
     private void suggest(Param p, Tok cur, Result r) {
         String tip = (p.optional ? "（可选）" : "") + p.name;
         if (!p.literal) r.hint = "请填写：" + tip;
         switch (p.type) {
-            case "lit": opt(r, cur, p.name, "子命令"); if (r.hint.isEmpty()) r.hint = "请选择子命令或参数"; break;
+            case "lit":
+                // 显示这个字面量本身的中文含义；查不到就退回参数名，绝不再出现“子命令”三个字
+                opt(r, cur, p.name, litCn(p.name));
+                if (r.hint.isEmpty()) r.hint = "请选择：" + litCn(p.name);
+                break;
             case "sel": selector(p, cur, r); break;
             case "enum":
                 for (String o : p.arg.split(",")) { String[] x = o.split("="); opt(r, cur, x[0], x.length > 1 ? x[1] : p.name); }
@@ -624,7 +675,8 @@ public class Cmd {
 
     private static void addSug(Result r, boolean icons, String label, String desc, String insert, boolean space, int from, String id) {
         Sug s = new Sug(label, desc, insert, space, from);
-        if (icons) s.icon = id;
+        // air 的贴图是全透明的，给它图标位置只会显示成一块空白，干脆不给图标
+        if (icons && !"air".equals(id)) s.icon = id;
         r.list.add(s);
     }
 

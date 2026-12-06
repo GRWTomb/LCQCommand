@@ -51,6 +51,14 @@ public class RepoView extends FrameLayout {
         ScrollView s = new ScrollView(c); s.addView(v); return s;
     }
 
+    /** 固定标题栏 + 可滚动内容：内容再长，返回按钮也不会被滚出屏幕。 */
+    private void paged(String title, View content, Runnable onBack) {
+        LinearLayout root = Ui.column(c);
+        root.addView(titleBar(title, onBack));
+        root.addView(scroll(content), new LinearLayout.LayoutParams(-1, 0, 1f));
+        page(root, onBack);
+    }
+
     private LinearLayout card() {
         LinearLayout l = Ui.column(c);
         l.setBackground(Ui.round(c, 0xFFFFFFFF, 14));
@@ -263,7 +271,6 @@ public class RepoView extends FrameLayout {
     /** 编辑栏目简介。 */
     private void editGroupIntro(Share.Group g) {
         LinearLayout body = Ui.column(c);
-        body.addView(titleBar("栏目简介", () -> showGroupMenu(g)));
         EditText e = new EditText(c);
         e.setText(g.intro == null ? "" : g.intro);
         e.setHint("一句话描述这个栏目的用途");
@@ -279,13 +286,12 @@ public class RepoView extends FrameLayout {
             g.intro = value(e).isEmpty() ? null : value(e);
             commit(); showList();
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
-        page(scroll(body), () -> showGroupMenu(g));
+        paged("栏目简介", body, this::showList);
     }
 
     /** 编辑栏目的标签（无上限，可自定义，可留空）。 */
     private void editGroupTags(Share.Group g) {
         LinearLayout body = Ui.column(c);
-        body.addView(titleBar("栏目标签", () -> showGroupMenu(g)));
         body.addView(Ui.text(c, "已有标签（点 ✕ 删除）：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout chips = Ui.row(c);
         rebuildChips(chips, g.tags);
@@ -312,12 +318,11 @@ public class RepoView extends FrameLayout {
         body.addView(Ui.button(c, "保存标签", true, () -> {
             commit(); showList();
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
-        page(scroll(body), () -> showGroupMenu(g));
+        paged("栏目标签", body, this::showList);
     }
 
     private void showDetail(Share.Group g) {
         LinearLayout body = Ui.column(c);
-        body.addView(titleBar(g.name, this::showList));
         if (g.intro != null && !g.intro.isEmpty()) {
             TextView intro = Ui.text(c, g.intro, 13, Ui.SUB);
             intro.setPadding(0, 0, 0, Ui.dp(c, 10));
@@ -351,9 +356,9 @@ public class RepoView extends FrameLayout {
                     small("编辑", () -> editOne(g, at))), Ui.margins(c, -1, -2, 0, 6, 0, 0));
             rows.addView(card, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         }
-        body.addView(scroll(rows), new LinearLayout.LayoutParams(-1, 0, 1f));
+        body.addView(rows);
         body.addView(Ui.button(c, "编辑整个栏目", true, () -> edit(g)), Ui.margins(c, -1, -2, 0, 6, 0, 0));
-        page(body, this::showList);
+        paged(g.name, body, this::showList);
     }
 
     private EditText field(String value, String tip) {
@@ -372,7 +377,6 @@ public class RepoView extends FrameLayout {
 
     private void editOne(Share.Group g, int at) {
         LinearLayout body = Ui.column(c);
-        body.addView(titleBar("编辑第 " + (at + 1) + " 条", () -> showDetail(g)));
         Share.Entry e = g.cmds.get(at);
         EditText ce = field(e.content == null ? "" : e.content, "指令");
         body.addView(ce, Ui.margins(c, -1, -2, 0, 10, 0, 10));
@@ -404,14 +408,16 @@ public class RepoView extends FrameLayout {
                     e.content = value(ce).isEmpty() ? null : value(ce);
                     commit(); showDetail(g);
                 })), Ui.margins(c, -1, -2, 0, 6, 0, 0));
-        page(scroll(body), () -> showDetail(g));
+        paged("编辑第 " + (at + 1) + " 条", body, () -> showDetail(g));
     }
 
     /** g 为 null 时新建栏目。 */
     private void edit(Share.Group g) {
+        // 外层容器：标题栏固定，下面可滚动，底部按钮固定
+        LinearLayout root = Ui.column(c);
+        root.addView(titleBar(g == null ? "新建栏目" : "编辑栏目", this::showList));
+
         LinearLayout body = Ui.column(c);
-        LinearLayout screen = Ui.column(c);
-        screen.addView(titleBar(g == null ? "新建栏目" : "编辑栏目", this::showList));
         // 栏目简介
         EditText intro = new EditText(c);
         intro.setText(g == null ? "" : (g.intro == null ? "" : g.intro));
@@ -423,16 +429,16 @@ public class RepoView extends FrameLayout {
         intro.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
         intro.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         intro.setMinLines(2);
-        screen.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
-        screen.addView(intro, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(intro, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         // 栏目标签
-        screen.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout gChips = Ui.row(c);
         if (g != null) rebuildChips(gChips, g.tags);
-        screen.addView(gChips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(gChips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         // 新建栏目时 g 为 null，用一个临时列表承载标签
         final List<String> tagStore = (g == null) ? new ArrayList<>() : g.tags;
-        screen.addView(defaultTagRow(c, tagStore, gChips), Ui.margins(c, -1, -2, 0, 4, 0, 6));
+        body.addView(defaultTagRow(c, tagStore, gChips), Ui.margins(c, -1, -2, 0, 4, 0, 6));
         EditText gEt = new EditText(c);
         gEt.setHint("输入标签内容");
         gEt.setTextSize(13);
@@ -441,7 +447,7 @@ public class RepoView extends FrameLayout {
         gEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         gEt.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
         gEt.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
-        screen.addView(gEt, Ui.margins(c, -1, -2, 0, 8, 0, 0));
+        body.addView(gEt, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         TextView gAdd = Ui.button(c, "添加标签", false, () -> {
             String s = gEt.getText().toString().trim();
             if (s.isEmpty()) { Ui.toast(c, "请先输入标签内容"); return; }
@@ -450,31 +456,31 @@ public class RepoView extends FrameLayout {
             gEt.setText("");
             rebuildChips(gChips, tagStore);
         });
-        screen.addView(gAdd, Ui.margins(c, -1, -2, 0, 6, 0, 0));
-        body.addView(screen);
-        ScrollView sv = scroll(body);
-        screen.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        body.addView(gAdd, Ui.margins(c, -1, -2, 0, 6, 0, 0));
         // 指令列表
+        body.addView(Ui.text(c, "指令内容", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout rows = Ui.column(c);
         final List<EditText> fields = new ArrayList<>();
         List<String> start = new ArrayList<>(g == null ? Collections.singletonList("") : toStrings(g.cmds));
         if (start.isEmpty()) start.add("");
         for (String s : start) addRow(rows, fields, s, fields.size());
         body.addView(rows);
-        screen.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
-        screen.addView(actions(
+
+        final ScrollView sv = scroll(body);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(actions(
                 Ui.button(c, "+ 添加一条", false, () -> {
                     addRow(rows, fields, "", fields.size());
                     fields.get(fields.size() - 1).requestFocus();
                     sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
                 }),
-                Ui.button(c, "确定", true, () -> {
+                Ui.button(c, g == null ? "确定" : "保存", true, () -> {
                     List<String> cmds = new ArrayList<>();
                     for (EditText f : fields) if (!value(f).isEmpty()) cmds.add(value(f));
                     if (cmds.isEmpty()) { Ui.toast(c, "请至少填写一条指令"); return; }
-                    askName(g, cmds, value(intro), new ArrayList<>(tagStore), screen);
+                    askName(g, cmds, value(intro), new ArrayList<>(tagStore), sv);
                 })), Ui.margins(c, -1, -2, 0, 6, 0, 0));
-        page(screen, this::showList);
+        page(root, this::showList);
     }
 
     private static List<String> toStrings(List<Share.Entry> entries) {
@@ -516,7 +522,6 @@ public class RepoView extends FrameLayout {
     private void askName(Share.Group g, List<String> cmds, String intro, List<String> gtags, View editor) {
         Runnable toEditor = () -> page(editor, this::showList);
         LinearLayout body = Ui.column(c);
-        body.addView(titleBar("栏目名字", toEditor));
         EditText name = field(g == null ? "" : g.name, "请输入栏目名字");
         body.addView(name, Ui.margins(c, -1, -2, 0, 16, 0, 12));
         body.addView(Ui.text(c, "共 " + cmds.size() + " 条指令", 12, Ui.SUB));
@@ -533,12 +538,11 @@ public class RepoView extends FrameLayout {
             target.cmds.clear(); target.cmds.addAll(entries);
             commit(); Ui.toast(c, "已保存"); showList();
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
-        page(scroll(body), toEditor);
+        paged("栏目名字", body, toEditor);
     }
 
     private void showAdd() {
         LinearLayout body = Ui.column(c);
-        body.addView(titleBar("添加栏目", this::showList));
         body.addView(Ui.button(c, "自己新建栏目", true, () -> edit(null)), Ui.margins(c, -1, -2, 0, 14, 0, 20));
         body.addView(Ui.text(c, "或使用分享码添加", 13, Ui.SUB));
         EditText code = field("", "在这里粘贴分享码");
@@ -551,6 +555,6 @@ public class RepoView extends FrameLayout {
                     if (g == null) { Ui.toast(c, "分享码无效或不完整"); return; }
                     groups.add(g); commit(); Ui.toast(c, "已添加：" + g.name); showList();
                 })));
-        page(scroll(body), this::showList);
+        paged("添加栏目", body, this::showList);
     }
 }
