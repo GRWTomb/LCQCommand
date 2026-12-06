@@ -6,13 +6,11 @@ import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.net.URLEncoder;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,18 +18,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** 物品/方块图标：直接使用背包界面显示的真实贴图（通过映射表确定文件名），
- * 绝不区分 blocks/items 优先级，都没有就不显示图标（绝不占位符、绝不出错位）。 */
+/** 物品/方块图标：只使用背包界面里显示的真实物品贴图。
+ * 没有贴图的物品不显示图标，绝不占位符、绝不出错位。 */
 public class Icons {
     private static final LruCache<String, Bitmap> MEM = new LruCache<>(1500);
     private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();
     private static final Map<String, Long> RETRY_AT = new ConcurrentHashMap<>();
     private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
-    private static final Map<String, String> ID_TO_FILE = new HashMap<>(); // 物品ID -> 贴图文件名（不含 .png）
     private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean warmed = false;
-    private static volatile boolean mappingLoaded = false;
 
     /** 立即返回已有图标；内置图标同步解码。没有贴图时返回 null（不显示图标）。 */
     static Bitmap get(Context c, final String id, final Runnable onLoaded) {
@@ -39,14 +35,9 @@ public class Icons {
         if (b != null) return b;
         if (MISSING.contains(id)) return null;
 
-        loadMapping(c.getApplicationContext());
-
-        // 优先内置：直接匹配 <id>.png，否则用映射表里的文件名
-        String fileName = findBuiltinFile(c, id);
-        if (fileName != null) {
-            Bitmap local = loadAsset(c, fileName);
-            if (local != null) { MEM.put(id, local); return local; }
-        }
+        // 优先内置：直接匹配 <id>.png（已内置 Wiki 图标和官方贴图）
+        Bitmap local = loadAsset(c, id);
+        if (local != null) { MEM.put(id, local); return local; }
 
         Long retry = RETRY_AT.get(id);
         if (retry != null && System.currentTimeMillis() < retry) return null;
@@ -64,51 +55,6 @@ public class Icons {
         return null;
     }
 
-    /** 在内置贴图里查找匹配的文件名。 */
-    private static String findBuiltinFile(Context c, String id) {
-        // 1. 直接匹配 <id>.png
-        if (assetExists(c, id)) return id;
-        // 2. 映射表里的文件名（不管在 items 还是 blocks 目录）
-        String mapped = ID_TO_FILE.get(id);
-        if (mapped != null && !mapped.equals(id + ".png")) {
-            String base = mapped.endsWith(".png") ? mapped.substring(0, mapped.length() - 4) : mapped;
-            if (!base.equals(id) && assetExists(c, base)) return base;
-        }
-        return null;
-    }
-
-    private static boolean assetExists(Context app, String name) {
-        try {
-            InputStream is = app.getAssets().open("builtin_icons/" + name + ".png");
-            is.close();
-            return true;
-        } catch (Exception e) { return false; }
-    }
-
-    /** 加载映射表：物品ID=贴图文件名（如 textures/blocks/acacia_log.png）。 */
-    private static void loadMapping(Context app) {
-        if (mappingLoaded) return;
-        mappingLoaded = true;
-        try {
-            InputStream is = app.getAssets().open("online/icon_mapping.txt");
-            BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"));
-            String line;
-            while ((line = br.readLine()) != null) {
-                line = line.trim();
-                if (line.isEmpty() || line.startsWith("#")) continue;
-                int i = line.indexOf('=');
-                if (i > 0) {
-                    String v = line.substring(i + 1);
-                    // 只保留文件名部分，去掉 .png
-                    if (v.endsWith(".png")) v = v.substring(0, v.length() - 4);
-                    String base = v.lastIndexOf('/') >= 0 ? v.substring(v.lastIndexOf('/') + 1) : v;
-                    ID_TO_FILE.put(line.substring(0, i), base);
-                }
-            }
-            br.close();
-        } catch (Throwable ignored) { }
-    }
-
     /** 预先登记内置图标名并后台预热。 */
     static void warm(Context c) {
         if (warmed) return;
@@ -116,7 +62,6 @@ public class Icons {
         final Context app = c.getApplicationContext();
         POOL.execute(new Runnable() {
             public void run() {
-                loadMapping(app);
                 try {
                     String[] list = app.getAssets().list("builtin_icons");
                     if (list == null) return;
@@ -148,12 +93,9 @@ public class Icons {
     }
 
     private static Bitmap load(Context app, String id) {
-        // 1. 先读内置图标（直接或映射）
-        String fileName = findBuiltinFile(app, id);
-        if (fileName != null) {
-            Bitmap asset = loadAsset(app, fileName);
-            if (asset != null) return asset;
-        }
+        // 1. 先读内置图标（直接匹配）
+        Bitmap asset = loadAsset(app, id);
+        if (asset != null) return asset;
 
         // 2. 磁盘缓存
         File dir = new File(app.getCacheDir(), "icons");
@@ -165,20 +107,18 @@ public class Icons {
             if (b != null) return b;
         }
 
-        // 3. 联网下载：直接使用映射表里的文件名，不区分 blocks/items
+        // 3. 联网下载：优先 Wiki Invicon，没有再走官方贴图
         List<String> rel = new ArrayList<>();
-        String mapped = ID_TO_FILE.get(id);
-        String base = (mapped != null) ? mapped : id;
-        rel.add("textures/blocks/" + base + ".png");
-        rel.add("blocks/" + base + ".png");
-        rel.add("textures/items/" + base + ".png");
-        rel.add("items/" + base + ".png");
-        if (!base.equals(id)) {
-            rel.add("textures/blocks/" + id + ".png");
-            rel.add("blocks/" + id + ".png");
-            rel.add("textures/items/" + id + ".png");
-            rel.add("items/" + id + ".png");
-        }
+
+        // 3.1 优先 Wiki Invicon：Invicon <Name>.png（下划线转空格，首字母大写）
+        String wikiName = toWikiName(id);
+        rel.add("https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode("Invicon " + wikiName + ".png"));
+
+        // 3.2 官方贴图（不区分 blocks/items，不走映射表）
+        rel.add("textures/items/" + id + ".png");
+        rel.add("textures/blocks/" + id + ".png");
+        rel.add("items/" + id + ".png");
+        rel.add("blocks/" + id + ".png");
 
         boolean netError = false;
         byte[] data = null;
@@ -202,5 +142,19 @@ public class Icons {
             try { out.write(data); } finally { out.close(); }
         } catch (Exception ignored) { }
         return bm;
+    }
+
+    /** 将物品 ID 转换为 Wiki 文件名格式：acacia_log -> Acacia Log */
+    private static String toWikiName(String id) {
+        StringBuilder sb = new StringBuilder();
+        String[] parts = id.split("_");
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) sb.append(' ');
+            String p = parts[i];
+            if (p.isEmpty()) continue;
+            sb.append(Character.toUpperCase(p.charAt(0)));
+            if (p.length() > 1) sb.append(p.substring(1));
+        }
+        return sb.toString();
     }
 }
