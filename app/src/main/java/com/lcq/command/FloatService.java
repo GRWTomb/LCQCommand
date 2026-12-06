@@ -94,9 +94,41 @@ public class FloatService extends Service {
         size();
         panel.randomizeTips();
         open = true;
+        // 面板展开时把气泡移到旁边，避免被面板遮挡
+        repositionBubbleBesidePanel();
         panel.setAlpha(0f); panel.setScaleX(0.9f); panel.setScaleY(0.9f);
         wm.addView(panel, panelLp);
         panel.animate().alpha(Store.opacity(ui) / 100f).scaleX(1f).scaleY(1f).setDuration(220).start();
+    }
+
+    /** 把气泡移到面板旁边，确保不被面板遮挡。 */
+    private void repositionBubbleBesidePanel() {
+        DisplayMetrics m = getResources().getDisplayMetrics();
+        int bubbleSize = Ui.dp(ui, Store.bubbleSize(ui));
+        int margin = Ui.dp(ui, 8);
+        int panelRight = panelLp.x + panelLp.width;
+        int panelBottom = panelLp.y + panelLp.height;
+
+        int newX = panelRight + margin;
+        int newY = panelLp.y;
+        if (newX + bubbleSize > m.widthPixels - margin) {
+            newX = panelLp.x - bubbleSize - margin;
+            newY = panelLp.y;
+        }
+        if (newX < 0) {
+            newX = panelLp.x;
+            newY = panelBottom + margin;
+        }
+        if (newY + bubbleSize > m.heightPixels - margin) {
+            newY = m.heightPixels - bubbleSize - margin;
+        }
+        if (newX < 0) newX = 0;
+        if (newY < 0) newY = 0;
+
+        bubbleLp.x = newX;
+        bubbleLp.y = newY;
+        wm.updateViewLayout(bubble, bubbleLp);
+        Store.sp(ui).edit().putInt("bx", newX).putInt("by", newY).apply();
     }
 
     private void closePanel() {
