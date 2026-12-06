@@ -20,15 +20,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** 物品/方块图标：内置真实贴图优先，没有则联网下载。
- * 没有图标的物品不显示图标，绝不占位符、绝不出错位。 */
+/** 物品/方块图标：直接使用背包界面显示的真实贴图（通过映射表确定文件名），
+ * 绝不区分 blocks/items 优先级，都没有就不显示图标（绝不占位符、绝不出错位）。 */
 public class Icons {
     private static final LruCache<String, Bitmap> MEM = new LruCache<>(1500);
     private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();
     private static final Map<String, Long> RETRY_AT = new ConcurrentHashMap<>();
     private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
-    private static final Set<String> BUILTIN = ConcurrentHashMap.newKeySet();
-    private static final Map<String, String> ID_TO_FILE = new HashMap<>(); // 物品ID -> 贴图文件名
+    private static final Map<String, String> ID_TO_FILE = new HashMap<>(); // 物品ID -> 贴图文件名（不含 .png）
     private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean warmed = false;
@@ -42,11 +41,11 @@ public class Icons {
 
         loadMapping(c.getApplicationContext());
 
-        // 1. 优先内置真实贴图（直接或通过映射表）
-        String builtinName = resolveBuiltinName(id);
-        if (builtinName != null) {
-            Bitmap local = loadAsset(c, builtinName);
-            if (local != null) { BUILTIN.add(id); MEM.put(id, local); return local; }
+        // 优先内置：直接匹配 <id>.png，否则用映射表里的文件名
+        String fileName = findBuiltinFile(c, id);
+        if (fileName != null) {
+            Bitmap local = loadAsset(c, fileName);
+            if (local != null) { MEM.put(id, local); return local; }
         }
 
         Long retry = RETRY_AT.get(id);
@@ -65,13 +64,28 @@ public class Icons {
         return null;
     }
 
-    /** 根据物品 ID 解析内置贴图文件名（不含 .png）。 */
-    private static String resolveBuiltinName(String id) {
-        if (ID_TO_FILE.containsKey(id)) return ID_TO_FILE.get(id);
-        return id; // 直接匹配
+    /** 在内置贴图里查找匹配的文件名。 */
+    private static String findBuiltinFile(Context c, String id) {
+        // 1. 直接匹配 <id>.png
+        if (assetExists(c, id)) return id;
+        // 2. 映射表里的文件名（不管在 items 还是 blocks 目录）
+        String mapped = ID_TO_FILE.get(id);
+        if (mapped != null && !mapped.equals(id + ".png")) {
+            String base = mapped.endsWith(".png") ? mapped.substring(0, mapped.length() - 4) : mapped;
+            if (!base.equals(id) && assetExists(c, base)) return base;
+        }
+        return null;
     }
 
-    /** 加载映射表：物品ID=贴图文件名。 */
+    private static boolean assetExists(Context app, String name) {
+        try {
+            InputStream is = app.getAssets().open("builtin_icons/" + name + ".png");
+            is.close();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** 加载映射表：物品ID=贴图文件名（如 textures/blocks/acacia_log.png）。 */
     private static void loadMapping(Context app) {
         if (mappingLoaded) return;
         mappingLoaded = true;
@@ -83,7 +97,13 @@ public class Icons {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 int i = line.indexOf('=');
-                if (i > 0) ID_TO_FILE.put(line.substring(0, i), line.substring(i + 1));
+                if (i > 0) {
+                    String v = line.substring(i + 1);
+                    // 只保留文件名部分，去掉 .png
+                    if (v.endsWith(".png")) v = v.substring(0, v.length() - 4);
+                    String base = v.lastIndexOf('/') >= 0 ? v.substring(v.lastIndexOf('/') + 1) : v;
+                    ID_TO_FILE.put(line.substring(0, i), base);
+                }
             }
             br.close();
         } catch (Throwable ignored) { }
@@ -103,7 +123,6 @@ public class Icons {
                     for (String f : list) {
                         if (!f.endsWith(".png")) continue;
                         String id = f.substring(0, f.length() - 4);
-                        BUILTIN.add(id);
                         if (MEM.get(id) == null) {
                             Bitmap b = loadAsset(app, id);
                             if (b != null) MEM.put(id, b);
@@ -130,9 +149,11 @@ public class Icons {
 
     private static Bitmap load(Context app, String id) {
         // 1. 先读内置图标（直接或映射）
-        String builtinName = resolveBuiltinName(id);
-        Bitmap asset = loadAsset(app, builtinName);
-        if (asset != null) { BUILTIN.add(id); return asset; }
+        String fileName = findBuiltinFile(app, id);
+        if (fileName != null) {
+            Bitmap asset = loadAsset(app, fileName);
+            if (asset != null) return asset;
+        }
 
         // 2. 磁盘缓存
         File dir = new File(app.getCacheDir(), "icons");
@@ -144,21 +165,19 @@ public class Icons {
             if (b != null) return b;
         }
 
-        // 3. 联网下载：通过映射表找到真实贴图文件名，避免错误图标
+        // 3. 联网下载：直接使用映射表里的文件名，不区分 blocks/items
         List<String> rel = new ArrayList<>();
-        String realFile = ID_TO_FILE.get(id);
-        if (realFile != null) {
-            String base = realFile.endsWith(".png") ? realFile.substring(0, realFile.length() - 4) : realFile;
-            // 猜测目录：items 或 blocks
-            rel.add("textures/items/" + base + ".png");
-            rel.add("textures/blocks/" + base + ".png");
-            rel.add("items/" + base + ".png");
-            rel.add("blocks/" + base + ".png");
-        } else {
-            rel.add("textures/items/" + id + ".png");
+        String mapped = ID_TO_FILE.get(id);
+        String base = (mapped != null) ? mapped : id;
+        rel.add("textures/blocks/" + base + ".png");
+        rel.add("blocks/" + base + ".png");
+        rel.add("textures/items/" + base + ".png");
+        rel.add("items/" + base + ".png");
+        if (!base.equals(id)) {
             rel.add("textures/blocks/" + id + ".png");
-            rel.add("items/" + id + ".png");
             rel.add("blocks/" + id + ".png");
+            rel.add("textures/items/" + id + ".png");
+            rel.add("items/" + id + ".png");
         }
 
         boolean netError = false;

@@ -36,12 +36,8 @@ public class PanelView extends FrameLayout {
         navIcon.addView(cube, new FrameLayout.LayoutParams(-1, -1));
         Ui.press(cube, this::showRepo);
         Ui.press(search, this::showLookup);
-        TextView close = Ui.text(c, "✕", 18, Ui.SUB);
-        close.setGravity(Gravity.CENTER);
-        Ui.press(close, onClose);
         header.addView(title, Ui.weight());
         header.addView(navIcon, Ui.lp(Ui.dp(c, 40), Ui.dp(c, 40)));
-        header.addView(close, Ui.lp(Ui.dp(c, 36), Ui.dp(c, 40)));
         root.addView(header, Ui.lp(-1, -2));
         content = new FrameLayout(c);
         lookup = new LookupView(c);
@@ -67,6 +63,9 @@ public class PanelView extends FrameLayout {
     }
 
     private void showLookup() { lookup.randomizeHint(); swap(lookup, "指令查询", false); }
+
+    /** 每次展开/隐藏悬浮窗时都刷新一次 Tips。 */
+    void randomizeTips() { lookup.randomizeHint(); }
 
     public void back() {
         if (title.getText().toString().equals("仓库")) { if (!repo.goBack()) showLookup(); }

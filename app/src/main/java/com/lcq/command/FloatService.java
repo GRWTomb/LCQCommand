@@ -66,7 +66,7 @@ public class FloatService extends Service {
             bubbleLp = params(s, s, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
             bubbleLp.x = Store.sp(ui).getInt("bx", 0);
             bubbleLp.y = Store.sp(ui).getInt("by", Ui.dp(ui, 120));
-            drag(bubble, bubble, bubbleLp, this::openPanel);
+            drag(bubble, bubble, bubbleLp, this::togglePanel);
         }
         clamp(bubbleLp);
         bubble.setAlpha(0f); bubble.setScaleX(0.6f); bubble.setScaleY(0.6f);
@@ -74,9 +74,16 @@ public class FloatService extends Service {
         bubble.animate().alpha(Store.opacity(ui) / 100f).scaleX(1f).scaleY(1f).setDuration(240).start();
     }
 
+    private void togglePanel() {
+        if (open) {
+            closePanel();
+        } else {
+            openPanel();
+        }
+    }
+
     private void openPanel() {
         if (open) return;
-        wm.removeView(bubble);
         if (panel == null) {
             panel = new PanelView(ui, this::closePanel);
             panelLp = params(0, 0, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
@@ -85,6 +92,7 @@ public class FloatService extends Service {
             drag(panel.header, panel, panelLp, null);
         }
         size();
+        panel.randomizeTips();
         open = true;
         panel.setAlpha(0f); panel.setScaleX(0.9f); panel.setScaleY(0.9f);
         wm.addView(panel, panelLp);
@@ -94,8 +102,8 @@ public class FloatService extends Service {
     private void closePanel() {
         if (!open) return;
         open = false;
+        panel.randomizeTips();
         wm.removeView(panel);
-        showBubble();
     }
 
     private void size() {
