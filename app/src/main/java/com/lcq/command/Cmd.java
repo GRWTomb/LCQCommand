@@ -668,7 +668,7 @@ public class Cmd {
         }
         Comparator<String[]> byId = Comparator.comparing(a -> a[0].toLowerCase(Locale.ROOT));
         primary.sort(byId); abbr.sort(byId); contains.sort(byId);
-        boolean icons = kind.equals("item") || kind.equals("block");
+        boolean icons = kind.equals("item") || kind.equals("block") || kind.equals("entity");
         for (String[] e : primary) addSug(r, icons, kind, e[1], e[0], namespace + e[0], space, from, e[0]);
         for (String[] e : abbr) addSug(r, icons, kind, e[1], e[0] + " · 首字母匹配", namespace + e[0], space, from, e[0]);
         for (String[] e : contains) addSug(r, icons, kind, e[1], e[0], namespace + e[0], space, from, e[0]);

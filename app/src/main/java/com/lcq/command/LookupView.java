@@ -80,6 +80,8 @@ public class LookupView extends LinearLayout {
         list = new ListView(c);
         list.setDivider(new android.graphics.drawable.ColorDrawable(Ui.LINE));
         list.setDividerHeight(1);
+        list.setSelector(android.R.color.transparent); // 取消点击条目时的渐变变黑
+        list.setCacheColorHint(0);
         adapter = new BaseAdapter() {
             public int getCount() { return items.size(); }
             public Object getItem(int i) { return items.get(i); }

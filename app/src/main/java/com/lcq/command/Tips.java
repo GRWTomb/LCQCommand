@@ -20,6 +20,7 @@ public final class Tips {
             "复制粘贴也能造出整座城",
             "凌晨三点还在调指令？早点睡",
             "分享给朋友一起建，更有意思",
+            "眼睛难受时别揉，用温热毛巾敷眼1—2分钟放松一下，别硬撑。",
     };
 
     private static final Random RND = new Random();

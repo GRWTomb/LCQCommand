@@ -9,6 +9,7 @@ import android.os.*;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.*;
+import android.view.animation.*;
 import android.widget.*;
 
 /** 前台服务：管理悬浮图标和悬浮面板。 */
@@ -20,6 +21,7 @@ public class FloatService extends Service {
     private PanelView panel;
     private WindowManager.LayoutParams bubbleLp, panelLp;
     private boolean open;
+    private long lastAnimTime;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -52,6 +54,7 @@ public class FloatService extends Service {
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
+        p.windowAnimations = 0; // 禁用窗口默认动画，改用属性动画，避免闪烁
         return p;
     }
 
@@ -71,7 +74,12 @@ public class FloatService extends Service {
         clamp(bubbleLp);
         bubble.setAlpha(0f); bubble.setScaleX(0.6f); bubble.setScaleY(0.6f);
         wm.addView(bubble, bubbleLp);
-        bubble.animate().alpha(Store.opacity(ui) / 100f).scaleX(1f).scaleY(1f).setDuration(240).start();
+        bubble.animate()
+                .alpha(Store.opacity(ui) / 100f)
+                .scaleX(1f).scaleY(1f)
+                .setDuration(300)
+                .setInterpolator(new DecelerateInterpolator(1.6f))
+                .start();
     }
 
     private void togglePanel() {
@@ -94,12 +102,18 @@ public class FloatService extends Service {
         size();
         panel.randomizeTips();
         open = true;
-        panel.setAlpha(0f); panel.setScaleX(0.9f); panel.setScaleY(0.9f);
+        panel.setAlpha(0f); panel.setScaleX(0.92f); panel.setScaleY(0.92f);
+        panel.setPivotX(Ui.dp(ui, 24)); panel.setPivotY(0);
         wm.addView(panel, panelLp);
         // 气泡始终在面板最上层，不改变气泡位置
         wm.removeViewImmediate(bubble);
         wm.addView(bubble, bubbleLp);
-        panel.animate().alpha(Store.opacity(ui) / 100f).scaleX(1f).scaleY(1f).setDuration(220).start();
+        panel.animate()
+                .alpha(Store.opacity(ui) / 100f)
+                .scaleX(1f).scaleY(1f)
+                .setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(1.6f))
+                .start();
     }
 
     /** 把气泡移到面板旁边，确保不被面板遮挡。 */
@@ -136,7 +150,16 @@ public class FloatService extends Service {
         if (!open) return;
         open = false;
         panel.randomizeTips();
-        wm.removeView(panel);
+        panel.animate()
+                .alpha(0f).scaleX(0.92f).scaleY(0.92f)
+                .setDuration(220)
+                .setInterpolator(new AccelerateInterpolator(1.4f))
+                .withEndAction(() -> {
+                    if (!open) { // 再次检查，防止动画执行期间又被打开
+                        wm.removeView(panel);
+                    }
+                })
+                .start();
     }
 
     private void size() {
@@ -160,6 +183,7 @@ public class FloatService extends Service {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     d[0] = e.getRawX(); d[1] = e.getRawY(); d[2] = p.x; d[3] = p.y; moved[0] = false;
+                    lastAnimTime = SystemClock.uptimeMillis();
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     float mx = e.getRawX() - d[0], my = e.getRawY() - d[1];
