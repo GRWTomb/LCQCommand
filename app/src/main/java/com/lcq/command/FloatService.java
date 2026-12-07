@@ -20,7 +20,6 @@ public class FloatService extends Service {
     private PanelView panel;
     private WindowManager.LayoutParams bubbleLp, panelLp;
     private boolean open;
-    private long lastAnimTime;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -103,36 +102,6 @@ public class FloatService extends Service {
         wm.addView(bubble, bubbleLp);
     }
 
-    /** 把气泡移到面板旁边，确保不被面板遮挡。 */
-    private void repositionBubbleBesidePanel() {
-        DisplayMetrics m = getResources().getDisplayMetrics();
-        int bubbleSize = Ui.dp(ui, Store.bubbleSize(ui));
-        int margin = Ui.dp(ui, 8);
-        int panelRight = panelLp.x + panelLp.width;
-        int panelBottom = panelLp.y + panelLp.height;
-
-        int newX = panelRight + margin;
-        int newY = panelLp.y;
-        if (newX + bubbleSize > m.widthPixels - margin) {
-            newX = panelLp.x - bubbleSize - margin;
-            newY = panelLp.y;
-        }
-        if (newX < 0) {
-            newX = panelLp.x;
-            newY = panelBottom + margin;
-        }
-        if (newY + bubbleSize > m.heightPixels - margin) {
-            newY = m.heightPixels - bubbleSize - margin;
-        }
-        if (newX < 0) newX = 0;
-        if (newY < 0) newY = 0;
-
-        bubbleLp.x = newX;
-        bubbleLp.y = newY;
-        wm.updateViewLayout(bubble, bubbleLp);
-        Store.sp(ui).edit().putInt("bx", newX).putInt("by", newY).apply();
-    }
-
     private void closePanel() {
         if (!open) return;
         open = false;
@@ -160,7 +129,17 @@ public class FloatService extends Service {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     d[0] = e.getRawX(); d[1] = e.getRawY(); d[2] = p.x; d[3] = p.y; moved[0] = false;
-                    lastAnimTime = SystemClock.uptimeMillis();
+                    // 如果手指按在可点击的子视图上（如仓库/查询切换图标），不拦截，
+                    // 让子视图自己处理点击，避免拖拽监听吞掉头部按钮的点击事件
+                    if (handle instanceof ViewGroup) {
+                        ViewGroup hg = (ViewGroup) handle;
+                        for (int i = 0; i < hg.getChildCount(); i++) {
+                            View child = hg.getChildAt(i);
+                            if (child.isClickable() && pointInView(child, e.getRawX(), e.getRawY())) {
+                                return false;
+                            }
+                        }
+                    }
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     float mx = e.getRawX() - d[0], my = e.getRawY() - d[1];
@@ -171,6 +150,7 @@ public class FloatService extends Service {
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
                     if (!moved[0] && click != null) click.run();
                     else if (window == bubble) Store.sp(ui).edit().putInt("bx", p.x).putInt("by", p.y).apply();
                     return true;
@@ -180,6 +160,13 @@ public class FloatService extends Service {
         });
     }
 
+    private static boolean pointInView(View v, float rawX, float rawY) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return rawX >= loc[0] && rawX < loc[0] + v.getWidth()
+                && rawY >= loc[1] && rawY < loc[1] + v.getHeight();
+    }
+
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         if (bubble != null && !open) { clamp(bubbleLp); wm.updateViewLayout(bubble, bubbleLp); }
@@ -187,9 +174,14 @@ public class FloatService extends Service {
     }
 
     private void removeAll() {
-        if (open) wm.removeViewImmediate(panel);
-        else if (bubble != null) wm.removeViewImmediate(bubble);
-        bubble = null; open = false;
+        // 气泡和面板是两个独立窗口，必须分别移除，否则重建服务时会留下幽灵图标
+        if (panel != null) {
+            try { wm.removeViewImmediate(panel); } catch (Throwable ignored) { }
+        }
+        if (bubble != null) {
+            try { wm.removeViewImmediate(bubble); } catch (Throwable ignored) { }
+        }
+        bubble = null; panel = null; open = false;
     }
 
     @Override public void onDestroy() {

@@ -1,11 +1,11 @@
 package com.lcq.command;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.*;
 import android.view.animation.*;
-import android.os.Handler;
-import android.os.Looper;
 import android.widget.*;
 import java.util.*;
 
@@ -15,17 +15,89 @@ public class RepoView extends FrameLayout {
     private Runnable back;
     private static final String[] DEFAULT_TAGS = {"输入框", "命令方块"};
 
-    private View expandedCard = null;
-    private float expandedTx = 0f;
+    private int opW = 0;
+    /** 编辑（多选）模式 */
+    private boolean editing = false;
+    private final Set<Share.Group> selected = new HashSet<>();
 
-    /** 当前处于拖拽排序状态的卡片索引 */
-    private int dragIndex = -1;
-    private float dragStartY = 0f;
-    private View dragView = null;
+    // ---- 拖拽排序状态 ----
+    /** 正在拖拽的栏目 */
+    private Share.Group dragGroup = null;
+    /** 正在被拖的那一行 */
+    private View dragRow = null;
+    private static SwipeRow openRow = null;   // 同时只允许一行滑开，跟 QQ 一样
+    /** 列表容器（所有条目都在里面，用来算命中位置） */
+    private LinearLayout listBox = null;
+    /** 拖拽过程中算出的目标下标，松手时才真正移动 */
+    private int dragTo = -1;
+
+    private void beginDrag(Share.Group g, View row) {
+        dragGroup = g;
+        dragRow = row;
+        dragTo = groups.indexOf(g);
+        // 拖拽期间放开裁剪，卡片可以盖到相邻行上
+        if (listBox != null) {
+            listBox.setClipChildren(false);
+            listBox.setClipToPadding(false);
+        }
+    }
+
+    /**
+     * 手指移动：按行中心点判断落点，记录目标下标，不动列表
+     * （列表一重建，正在拖的视图就被销毁，手势会断）。
+     */
+    private void moveDrag(float rawY) {
+        if (dragGroup == null || listBox == null) return;
+        int best = -1;
+        float bestDist = Float.MAX_VALUE;
+        for (int i = 0; i < listBox.getChildCount(); i++) {
+            View row = listBox.getChildAt(i);
+            if (row == null || row == dragRow) continue;
+            if (!(row.getTag() instanceof Share.Group)) continue;
+            int[] loc = new int[2];
+            row.getLocationOnScreen(loc);
+            float center = loc[1] + row.getHeight() / 2f;
+            float d = Math.abs(rawY - center);
+            if (d < bestDist) {
+                bestDist = d;
+                best = i;
+            }
+        }
+        if (best < 0) return;
+        Share.Group target = (Share.Group) listBox.getChildAt(best).getTag();
+        if (target == null || target == dragGroup) return;
+        if (target.pinned != dragGroup.pinned) return;   // 不跨置顶分组
+        int to = groups.indexOf(target);
+        if (to >= 0) dragTo = to;
+    }
+
+    /** 松手：把栏目移动到目标位置并重建列表。 */
+    private void endDrag() {
+        if (dragGroup != null && dragTo >= 0) {
+            int from = groups.indexOf(dragGroup);
+            if (from >= 0 && from != dragTo) {
+                groups.remove(from);
+                int to = dragTo;
+                if (to > from) to--;
+                groups.add(Math.min(to, groups.size()), dragGroup);
+                commit();
+            }
+        }
+        dragGroup = null;
+        dragRow = null;
+        dragTo = -1;
+        if (listBox != null) {
+            listBox.setClipChildren(true);
+            listBox.setClipToPadding(true);
+        }
+        showList();
+    }
+
 
     public RepoView(Context context) {
         super(context);
         c = context;
+        opW = Ui.dp(c, 176);
         groups = Store.load(c);
         showList();
     }
@@ -36,8 +108,6 @@ public class RepoView extends FrameLayout {
     }
 
     private void page(View v, Runnable onBack) {
-        collapseExpanded();
-        cancelDrag();
         back = onBack;
         removeAllViews();
         if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
@@ -70,8 +140,8 @@ public class RepoView extends FrameLayout {
 
     private LinearLayout card() {
         LinearLayout l = Ui.column(c);
-        l.setBackground(Ui.round(c, 0xFFFFFFFF, 14));
-        l.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
+        l.setBackground(Ui.round(c, 0xFFFFFFFF, 12));
+        l.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 6));
         return l;
     }
 
@@ -109,36 +179,6 @@ public class RepoView extends FrameLayout {
         return row;
     }
 
-    private LinearLayout tagEditor(Context ctx, List<String> tags) {
-        LinearLayout box = Ui.column(ctx);
-        box.setPadding(0, Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8));
-        LinearLayout chips = Ui.row(ctx);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(chips);
-        rebuildChips(chips, tags);
-        LinearLayout custom = Ui.row(ctx);
-        EditText et = new EditText(ctx);
-        et.setHint("输入标签内容（不填则不加）");
-        et.setTextSize(12);
-        et.setTextColor(Ui.TEXT); et.setHintTextColor(Ui.SUB);
-        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        et.setBackground(Ui.round(ctx, 0xFFFFFFFF, 8));
-        et.setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 7), Ui.dp(ctx, 10), Ui.dp(ctx, 7));
-        custom.addView(et, Ui.weight());
-        TextView add = Ui.button(ctx, "添加", true, () -> {
-            String s = et.getText().toString().trim();
-            if (s.isEmpty()) { Ui.toast(ctx, "请先输入标签内容"); return; }
-            if (tags.contains(s)) { Ui.toast(ctx, "该标签已存在"); return; }
-            tags.add(s);
-            et.setText("");
-            rebuildChips(chips, tags);
-        });
-        custom.addView(add, Ui.margins(ctx, -2, -2, 6, 0, 0, 0));
-        box.addView(custom, Ui.margins(ctx, -1, -2, 0, 6, 0, 0));
-        return box;
-    }
-
     private LinearLayout defaultTagRow(Context ctx, List<String> tags, LinearLayout chips) {
         LinearLayout row = Ui.row(ctx);
         for (String def : DEFAULT_TAGS) {
@@ -164,290 +204,412 @@ public class RepoView extends FrameLayout {
         }
     }
 
-    private String displayName(String name) {
-        String alias = Icons.ID_ALIAS.get(name);
-        return alias != null ? alias : name;
-    }
 
-    private void collapseExpanded() {
-        if (expandedCard != null) {
-            expandedCard.animate().translationX(expandedTx).setDuration(150).start();
-            expandedCard = null;
-            expandedTx = 0f;
-        }
-    }
-
-    private void cancelDrag() {
-        dragIndex = -1;
-        dragView = null;
-    }
-
-    /** 左滑栏目项：底层操作条 + 上层内容卡片，向左滑露出操作。 */
+    /** 单个栏目项：紧凑卡片 + 左滑露出操作 + 长按进多选 + 轻点进详情。 */
     private View makeGroupItem(final Share.Group g, final int index) {
-        final int opW = Ui.dp(c, 160);
-        final int cardH = Ui.dp(c, 100);
+        final SwipeRow wrap = new SwipeRow(c);
 
-        FrameLayout wrap = new FrameLayout(c);
-        wrap.setClipChildren(false);
-        wrap.setLayoutParams(new LayoutParams(-1, cardH + Ui.dp(c, 16)));
-
-        // 底层操作条（右侧，初始被卡片遮住）
-        LinearLayout ops = new LinearLayout(c);
+        // 底层操作条（右对齐，被上层卡片盖住；卡片左移时露出）
+        final LinearLayout ops = new LinearLayout(c);
         ops.setOrientation(LinearLayout.HORIZONTAL);
-        ops.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        ops.setBackground(Ui.round(c, 0xFFFFFFFF, 14));
-        FrameLayout.LayoutParams opsLp = new FrameLayout.LayoutParams(opW, cardH, Gravity.END);
-        opsLp.setMargins(0, Ui.dp(c, 8), 0, Ui.dp(c, 8));
-        ops.setLayoutParams(opsLp);
-        ops.setTranslationX(opW); // 初始在卡片右侧，被卡片遮住
+        ops.setGravity(Gravity.CENTER_VERTICAL);
+        ops.setBackground(Ui.round(c, 0xFFF0F3F8, 12));
+        int btnW = opW / 4;
+        ops.setLayoutParams(new FrameLayout.LayoutParams(opW, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END));
+        ops.setTranslationX(0);
 
-        // 各操作按钮宽度相等
-        final int btnW = opW / 4;
-
-        TextView pin = new TextView(c);
-        pin.setText(g.pinned ? "取消置顶" : "置顶");
-        pin.setTextSize(12); pin.setTextColor(Ui.TEXT);
-        pin.setGravity(Gravity.CENTER);
-        pin.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
-        pin.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-        Ui.press(pin, () -> {
-            collapseExpanded();
-            g.pinned = !g.pinned;
-            commit();
-            showList();
-        });
-        pin.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
-
-        TextView moveUp = new TextView(c);
-        moveUp.setText("↑");
-        moveUp.setTextSize(16); moveUp.setTextColor(Ui.TEXT);
-        moveUp.setGravity(Gravity.CENTER);
-        moveUp.setPadding(0, 0, 0, 0);
-        moveUp.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-        Ui.press(moveUp, () -> {
-            collapseExpanded();
-            if (index > 0) {
-                Collections.swap(groups, index, index - 1);
-                commit();
-                showList();
-            }
-        });
-        moveUp.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
-
-        TextView moveDown = new TextView(c);
-        moveDown.setText("↓");
-        moveDown.setTextSize(16); moveDown.setTextColor(Ui.TEXT);
-        moveDown.setGravity(Gravity.CENTER);
-        moveDown.setPadding(0, 0, 0, 0);
-        moveDown.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-        Ui.press(moveDown, () -> {
-            collapseExpanded();
-            if (index < groups.size() - 1) {
-                Collections.swap(groups, index, index + 1);
-                commit();
-                showList();
-            }
-        });
-        moveDown.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
-
-        TextView shareItem = new TextView(c);
-        shareItem.setText("分享");
-        shareItem.setTextSize(13); shareItem.setTextColor(0xFF00ACC1);
-        shareItem.setGravity(Gravity.CENTER);
-        shareItem.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
-        shareItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-        Ui.press(shareItem, () -> {
-            collapseExpanded();
-            Ui.copy(c, Share.encode(g), g.name + " 分享码已复制，发给朋友即可添加");
-        });
-        shareItem.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
-
-        TextView deleteItem = new TextView(c);
-        deleteItem.setText("删除");
-        deleteItem.setTextSize(13); deleteItem.setTextColor(Ui.DANGER);
-        deleteItem.setGravity(Gravity.CENTER);
-        deleteItem.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
-        deleteItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-        Ui.press(deleteItem, () -> {
-            collapseExpanded();
+        addOp(ops, opBtn(g.pinned ? "取消" : "置顶", Ui.TEXT, () -> {
+            if (!wrap.isOpen()) return;          // 没滑开就不响应，防止卡片边缘误触
+            g.pinned = !g.pinned; commit(); showList();
+        }), btnW);
+        addOp(ops, opBtn("编辑", Ui.ACCENT, () -> {
+            if (!wrap.isOpen()) return;
+            edit(g);
+        }), btnW);
+        addOp(ops, opBtn("分享", 0xFF00ACC1, () -> {
+            if (!wrap.isOpen()) return;
+            Share.Group one = new Share.Group(g.name);
+            one.pinned = g.pinned; one.intro = g.intro;
+            one.tags.addAll(g.tags); one.cmds.addAll(g.cmds);
+            Ui.copy(c, Share.encode(one), "「" + g.name + "」分享码已复制，发给朋友即可添加");
+        }), btnW);
+        addOp(ops, opBtn("删除", Ui.DANGER, () -> {
+            if (!wrap.isOpen()) return;
             confirmDelete(g);
-        });
-        deleteItem.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
-
-        ops.addView(pin);
-        ops.addView(moveUp);
-        ops.addView(moveDown);
-        ops.addView(shareItem);
-        ops.addView(deleteItem);
+        }), btnW);
         wrap.addView(ops);
 
-        // 上层内容卡片
-        LinearLayout card = card();
-        // 置顶时背景稍深，左侧加置顶标记
+        // 上层卡片
+        final LinearLayout card = card();
+        if (editing) card.setPadding(Ui.dp(c, 34), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         if (g.pinned) {
-            card.setBackground(Ui.round(c, 0xFFF1F6FF, 14));
-            View pinBar = new View(c);
-            pinBar.setBackgroundColor(Ui.ACCENT);
-            LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(Ui.dp(c, 4), -1);
-            card.addView(pinBar, 0, pinLp);
+            card.setBackground(Ui.round(c, 0xFFF5F9FF, 12));
+            View bar = new View(c);
+            bar.setBackgroundColor(Ui.ACCENT);
+            card.addView(bar, 0, new LinearLayout.LayoutParams(Ui.dp(c, 3), -1));
         }
 
         LinearLayout top = Ui.row(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        // 图标占位（小正方形，固定大小）
-        ImageView icon = new ImageView(c);
-        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        icon.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)));
-        top.addView(icon, Ui.margins(c, 0, 0, Ui.dp(c, 10), 0, 0, 0));
-        // 名称
-        TextView name = Ui.text(c, (g.pinned ? "📌 " : "") + displayName(g.name) + "  ·  " + g.cmds.size() + " 条", 15, Ui.TEXT);
-        name.setSingleLine(false);
-        top.addView(name, Ui.weight());
-        card.addView(top);
-        if (g.intro != null && !g.intro.isEmpty()) {
-            TextView intro = Ui.text(c, g.intro, 12, Ui.SUB);
-            intro.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 8));
-            card.addView(intro);
+        if (g.pinned) {
+            TextView pinMark = Ui.text(c, "📌", 11, Ui.ACCENT);
+            pinMark.setPadding(0, 0, Ui.dp(c, 4), 0);
+            top.addView(pinMark);
         }
+        TextView name = Ui.text(c, g.name, 14, Ui.TEXT);
+        name.setSingleLine(true);
+        top.addView(name, Ui.weight());
+        top.addView(Ui.text(c, g.cmds.size() + " 条", 11, Ui.SUB));
+        card.addView(top);
 
-        // 标签（最多显示前 3 个）
         if (!g.tags.isEmpty()) {
             LinearLayout tagLine = Ui.row(c);
-            int showTags = Math.min(3, g.tags.size());
-            for (int ti = 0; ti < showTags; ti++) {
-                tagLine.addView(tagChip(g.tags.get(ti), null), Ui.margins(c, 0, Ui.dp(c, 6), 0, 0, 0, 0));
-            }
-            card.addView(tagLine, Ui.margins(c, 0, Ui.dp(c, 8), 0, 0, 0, 0));
+            int show = Math.min(3, g.tags.size());
+            for (int i = 0; i < show; i++)
+                tagLine.addView(tagChip(g.tags.get(i), null), Ui.margins(c, -2, -2, 0, 0, 5, 0));
+            if (g.tags.size() > show) tagLine.addView(Ui.text(c, "+" + (g.tags.size() - show), 10, Ui.SUB));
+            card.addView(tagLine, Ui.margins(c, -1, -2, 0, 4, 0, 0));
         }
 
-        card.setLayoutParams(new FrameLayout.LayoutParams(-1, cardH));
-        card.setTranslationX(0f);
-
-        final float[] startX = {0};
-        final float[] startY = {0};
-        final boolean[] dragMode = {false};   // 已进入拖拽排序
-        final boolean[] hSlide = {false};     // 左滑中
-        final boolean[] vSlide = {false};     // 竖直滑动中（拖拽）
-        final Handler longPressHandler = new Handler(Looper.getMainLooper());
-        final Runnable longPressAction = new Runnable() {
-            public void run() {
-                dragMode[0] = true;
-                dragView = card;
-                card.setBackground(Ui.round(c, 0xFFE3F2FD, 14));
-                Ui.toast(c, "拖拽调整位置，松开完成");
-            }
-        };
-        card.setOnTouchListener((v, e) -> {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    startX[0] = e.getRawX();
-                    startY[0] = e.getRawY();
-                    dragMode[0] = false;
-                    hSlide[0] = false;
-                    vSlide[0] = false;
-                    collapseExpanded();
-                    // 500ms 后判定长按拖拽
-                    longPressHandler.postDelayed(longPressAction, 500);
-                    return false;
-                case MotionEvent.ACTION_MOVE:
-                    float dx = Math.abs(e.getRawX() - startX[0]);
-                    float dy = Math.abs(e.getRawY() - startY[0]);
-                    if (!dragMode[0] && !hSlide[0] && !vSlide[0]) {
-                        if (dx > Ui.dp(c, 12) && dx > dy * 1.5f) {
-                            hSlide[0] = true; // 水平左滑优先
-                        } else if (dy > Ui.dp(c, 12) && dy > dx * 1.5f) {
-                            vSlide[0] = true; // 竖直拖拽
-                        }
-                    }
-                    if (dragMode[0] && dragView != null) {
-                        // 已长按，竖直拖拽卡片
-                        float ddy = e.getRawY() - startY[0];
-                        dragView.setTranslationY(ddy);
-                        return true;
-                    }
-                    if (hSlide[0]) {
-                        float hdx = e.getRawX() - startX[0];
-                        if (hdx < 0) {
-                            v.setTranslationX(Math.max(-opW, hdx));
-                            return true;
-                        }
-                    }
-                    return false;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    longPressHandler.removeCallbacks(longPressAction);
-                    if (dragMode[0] && dragView != null) {
-                        // 结束拖拽，检查是否与相邻卡片交换位置
-                        float endY = dragView.getTranslationY();
-                        int newIndex = index;
-                        if (endY < -cardH / 2f && index > 0) newIndex = index - 1;
-                        else if (endY > cardH / 2f && index < groups.size() - 1) newIndex = index + 1;
-                        if (newIndex != index) {
-                            Share.Group moved = groups.remove(index);
-                            groups.add(newIndex, moved);
-                            commit();
-                        }
-                        dragView.animate().translationY(0).setDuration(150).start();
-                        dragView.setBackground(Ui.round(c, g.pinned ? 0xFFF1F6FF : 0xFFFFFFFF, 14));
-                        dragMode[0] = false;
-                        dragIndex = -1;
-                        dragView = null;
-                        showList();
-                        return true;
-                    }
-                    if (hSlide[0]) {
-                        float endX = v.getTranslationX();
-                        if (endX < -opW / 3f) {
-                            v.animate().translationX(-opW).setDuration(150).start();
-                            expandedCard = v;
-                            expandedTx = -opW;
-                        } else {
-                            v.animate().translationX(0).setDuration(150).start();
-                        }
-                        hSlide[0] = false;
-                        return true;
-                    }
-                    // 无滑动，视为点击
-                    if (Math.abs(e.getRawX() - startX[0]) < Ui.dp(c, 10)
-                            && Math.abs(e.getRawY() - startY[0]) < Ui.dp(c, 10)) {
-                        collapseExpanded();
-                        showDetail(g);
-                    }
-                    return false;
-            }
-            return false;
-        });
-
+        card.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        // 不再给卡片设 onClick，轻点由 SwipeRow.UP 分支统一处理（避免跟左滑/拖拽冲突）
         wrap.addView(card);
+        wrap.bind(card, opW);
+
+        // 轻点进详情 / 多选中勾选；长按松手进多选；长按拖动排序
+        wrap.setCallbacks(
+                () -> {
+                    if (editing) toggleSelect(g);
+                    else showDetail(g);
+                },
+                () -> {
+                    if (!editing) {
+                        editing = true;
+                        selected.clear();
+                        selected.add(g);
+                        showList();
+                    }
+                },
+                row -> beginDrag(g, row),
+                y -> moveDrag(y),
+                () -> endDrag());
+
+        if (editing) {
+            CheckMark mark = new CheckMark(c, selected.contains(g));
+            FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22),
+                    Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            mlp.setMargins(Ui.dp(c, 6), 0, 0, 0);
+            mark.setLayoutParams(mlp);
+            wrap.addView(mark);
+            wrap.setSwipeEnabled(false);   // 多选模式关掉左滑，只保留点击勾选和拖拽
+        }
+
+        // 行间距压到 2dp，卡片更紧凑
+        FrameLayout.LayoutParams wrapLp = new FrameLayout.LayoutParams(-1, -2);
+        wrapLp.setMargins(Ui.dp(c, 8), Ui.dp(c, 1), Ui.dp(c, 8), Ui.dp(c, 1));
+        wrap.setLayoutParams(wrapLp);
         return wrap;
     }
 
+    /** 拖拽开始时回传自己，便于记录偏移。 */
+    private interface DragStart { void run(SwipeRow row); }
+
+    /** 拖拽移动时回传手指屏幕 Y。 */
+    private interface DragMove { void run(float y); }
+
+    /**
+     * 单行容器。
+     *  未滑开：DOWN 直接拦截，触摸全归本行，不给下层按钮误触机会。
+     *  已滑开：DOWN 不拦截，交给露出的按钮（点卡片区域则收起）。
+     *  长按松手 → 多选；长按后移动 → 拖拽排序；横滑 → 露出按钮。
+     */
+    private static class SwipeRow extends FrameLayout {
+        private View card;
+        private int limit;
+        private float downX, downY, lastX;
+        private boolean swiping, armed, moved, tapped, owning;
+        private boolean swipeOn = true;
+        private int slop;
+
+        private Runnable onTap, onLongSelect, onDragEnd;
+        private DragStart onDragStart;
+        private DragMove onDragMove;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private final Runnable arm = new Runnable() {
+            public void run() {
+                if (swiping || moved || !owning) return;
+                armed = true;
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            }
+        };
+
+        SwipeRow(Context cx) {
+            super(cx);
+            slop = ViewConfiguration.get(cx).getScaledTouchSlop();
+            setClipChildren(true);
+            setClipToPadding(true);
+        }
+
+        void bind(View card, int limit) { this.card = card; this.limit = limit; }
+
+        void setCallbacks(Runnable onTap, Runnable onLongSelect,
+                          DragStart onDragStart, DragMove onDragMove, Runnable onDragEnd) {
+            this.onTap = onTap;
+            this.onLongSelect = onLongSelect;
+            this.onDragStart = onDragStart;
+            this.onDragMove = onDragMove;
+            this.onDragEnd = onDragEnd;
+        }
+
+        /** 多选模式下关掉左滑，只保留拖拽排序。 */
+        void setSwipeEnabled(boolean on) { this.swipeOn = on; }
+
+        boolean isOpen() { return card != null && card.getTranslationX() <= -limit * 0.4f; }
+
+        void close() {
+            if (card == null) return;
+            card.animate().translationX(0).setDuration(140).start();
+            if (openRow == this) openRow = null;
+        }
+
+        /** 滑开时挤掉上一个已滑开的行。 */
+        void claimOpen() {
+            if (openRow != null && openRow != this) openRow.close();
+            openRow = this;
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (card == null) return false;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = lastX = e.getRawX();
+                    downY = e.getRawY();
+                    swiping = moved = armed = false;
+                    tapped = true;
+                    owning = true;          // SwipeRow 独占本次手势
+                    handler.removeCallbacks(arm);
+                    handler.postDelayed(arm, 420);
+                    return true;            // 拦截所有事件，长按/左滑/多选都在此处理
+                default:
+                    return owning;
+            }
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (card == null) return false;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = lastX = e.getRawX();
+                    downY = e.getRawY();
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (Math.abs(dx) > slop || Math.abs(dy) > slop) tapped = false;
+
+                    if (moved) {
+                        card.setTranslationY(dy);
+                        if (onDragMove != null) onDragMove.run(e.getRawY());
+                        return true;
+                    }
+                    // 长按已触发 + 竖直移动 → 拖拽排序
+                    if (armed && Math.abs(dy) > slop) {
+                        moved = true;
+                        setClipChildren(false);
+                        setClipToPadding(false);
+                        card.animate().scaleX(1.02f).scaleY(1.02f).setDuration(90).start();
+                        card.setElevation(getResources().getDisplayMetrics().density * 8);
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                        if (onDragStart != null) onDragStart.run(this);
+                        return true;
+                    }
+                    // 横滑 → 左滑
+                    if (swipeOn && !armed && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        handler.removeCallbacks(arm);
+                        swiping = true;
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                        card.setTranslationX(Math.max(-limit, Math.min(0,
+                                card.getTranslationX() + (e.getRawX() - lastX))));
+                        lastX = e.getRawX();
+                        return true;
+                    }
+                    // 竖直移动但没长按 → 不拦截，让外层ScrollView滚动
+                    if (Math.abs(dy) > slop && !armed) {
+                        handler.removeCallbacks(arm);
+                        return false;        // 关键：返回false，允许外层列表滚动
+                    }
+                    lastX = e.getRawX();
+                    return false;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    handler.removeCallbacks(arm);
+                    if (moved) {
+                        card.animate().translationY(0).scaleX(1f).scaleY(1f).setDuration(160).start();
+                        card.setElevation(0);
+                        setClipChildren(true);
+                        setClipToPadding(true);
+                        if (onDragEnd != null) onDragEnd.run();
+                        return true;
+                    } else if (swiping) {
+                        boolean open = card.getTranslationX() < -limit / 2f;
+                        card.animate().translationX(open ? -limit : 0).setDuration(140).start();
+                        if (open) claimOpen();
+                        return true;
+                    } else if (armed) {
+                        if (onLongSelect != null) onLongSelect.run();   // 长按后松手 → 多选
+                        return true;
+                    } else if (tapped && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                        if (onTap != null) onTap.run();                 // 轻点 → 详情/多选勾选
+                        return true;
+                    }
+                    armed = moved = swiping = tapped = false;
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private TextView opBtn(String text, int color, Runnable action) {
+        TextView t = new TextView(c);
+        t.setText(text);
+        t.setTextSize(12);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        Ui.press(t, action);
+        return t;
+    }
+
+    private void addOp(LinearLayout ops, TextView v, int w) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, FrameLayout.LayoutParams.MATCH_PARENT, 1f);
+        lp.setMargins(Ui.dp(c, 1), Ui.dp(c, 3), Ui.dp(c, 1), Ui.dp(c, 3));
+        ops.addView(v, lp);
+    }
+
+    private void toggleSelect(Share.Group g) {
+        if (selected.contains(g)) selected.remove(g);
+        else selected.add(g);
+        showList();
+    }
+
+    /** 编辑模式的勾选圆圈。 */
+    private static class CheckMark extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final boolean on;
+        CheckMark(Context cx, boolean on) { super(cx); this.on = on; }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) - 2;
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(on ? Ui.ACCENT : 0xFFFFFFFF);
+            cv.drawCircle(x, y, r, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
+            p.setColor(on ? Ui.ACCENT : 0xFFC7D3E6);
+            cv.drawCircle(x, y, r - 1, p);
+            if (on) {
+                p.setColor(0xFFFFFFFF);
+                p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                android.graphics.Path path = new android.graphics.Path();
+                path.moveTo(x - r * 0.42f, y + r * 0.02f);
+                path.lineTo(x - r * 0.08f, y + r * 0.36f);
+                path.lineTo(x + r * 0.46f, y - r * 0.32f);
+                cv.drawPath(path, p);
+            }
+        }
+    }
+
     private void showList() {
-        collapseExpanded();
-        cancelDrag();
         FrameLayout root = new FrameLayout(c);
         LinearLayout body = Ui.column(c);
-        body.addView(Ui.text(c, "指令仓库", 16, Ui.TEXT), Ui.margins(c, -1, -2, 4, 2, 0, 8));
+
+        if (editing) {
+            // 多选模式顶栏：左侧退出 / 中间计数 / 右侧删除
+            LinearLayout bar = Ui.row(c);
+            TextView exit = Ui.button(c, "完成", false, () -> {
+                editing = false; selected.clear(); showList();
+            });
+            bar.addView(exit);
+            TextView count = Ui.text(c, "已选 " + selected.size() + " 个", 13, Ui.SUB);
+            count.setGravity(Gravity.CENTER);
+            bar.addView(count, Ui.weight());
+            TextView all = Ui.button(c,
+                    selected.size() == groups.size() ? "取消全选" : "全选", false, () -> {
+                        if (selected.size() == groups.size()) selected.clear();
+                        else { selected.clear(); selected.addAll(groups); }
+                        showList();
+                    });
+            bar.addView(all, Ui.margins(c, -2, -2, 0, 0, 6, 0));
+            TextView del = Ui.button(c, "删除", true, this::deleteSelected);
+            del.setBackground(Ui.round(c, Ui.DANGER, 12));
+            bar.addView(del);
+            body.addView(bar, Ui.margins(c, -1, -2, 0, 0, 0, 8));
+        } else {
+            LinearLayout bar = Ui.row(c);
+            bar.addView(Ui.text(c, "指令仓库", 16, Ui.TEXT), Ui.weight());
+            TextView editBtn = Ui.button(c, "编辑", false, () -> {
+                editing = true; selected.clear(); showList();
+            });
+            editBtn.setTextSize(12);
+            editBtn.setPadding(Ui.dp(c, 12), Ui.dp(c, 5), Ui.dp(c, 12), Ui.dp(c, 5));
+            bar.addView(editBtn);
+            body.addView(bar, Ui.margins(c, -1, -2, 0, 0, 0, 4));
+        }
+
         List<Share.Group> sorted = new ArrayList<>();
         for (Share.Group g : groups) if (g.pinned) sorted.add(g);
         for (Share.Group g : groups) if (!g.pinned) sorted.add(g);
-        if (sorted.isEmpty()) body.addView(Ui.text(c, "还没有栏目，点右下角 + 添加", 13, Ui.SUB));
-        for (int i = 0; i < sorted.size(); i++) {
-            final Share.Group g = sorted.get(i);
-            // 找到 g 在原始 groups 中的索引
-            int index = groups.indexOf(g);
-            View item = makeGroupItem(g, index);
-            body.addView(item, Ui.margins(c, -1, -2, 0, 0, 0, 12));
+
+        // 条目容器：拖拽时按它计算命中行
+        listBox = Ui.column(c);
+        listBox.setClipChildren(false);
+        listBox.setClipToPadding(false);
+
+        if (sorted.isEmpty()) {
+            listBox.addView(Ui.text(c, "还没有栏目，点右下角 + 添加", 13, Ui.SUB),
+                    Ui.margins(c, -1, -2, 0, 20, 0, 0));
         }
-        body.setPadding(0, 0, 0, Ui.dp(c, 90));
+        for (Share.Group g : sorted) {
+            View item = makeGroupItem(g, groups.indexOf(g));
+            item.setTag(g);
+            listBox.addView(item);
+        }
+        body.addView(listBox);
+        body.setPadding(0, 0, 0, Ui.dp(c, editing ? 20 : 88));
         root.addView(scroll(body), new LayoutParams(-1, -1));
-        TextView plus = Ui.button(c, "+", true, this::showAdd);
-        plus.setTextSize(24); plus.setPadding(0, 0, 0, Ui.dp(c, 3));
-        plus.setBackground(Ui.round(c, Ui.ACCENT, 26));
-        LayoutParams p = new LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56), Gravity.BOTTOM | Gravity.RIGHT);
-        p.setMargins(0, 0, Ui.dp(c, 8), Ui.dp(c, 8));
-        root.addView(plus, p);
-        page(root, null);
+
+        if (!editing) {
+            TextView plus = Ui.button(c, "+", true, this::showAdd);
+            plus.setTextSize(24);
+            plus.setPadding(0, 0, 0, Ui.dp(c, 3));
+            plus.setBackground(Ui.round(c, Ui.ACCENT, 26));
+            LayoutParams p = new LayoutParams(Ui.dp(c, 52), Ui.dp(c, 52), Gravity.BOTTOM | Gravity.RIGHT);
+            p.setMargins(0, 0, Ui.dp(c, 12), Ui.dp(c, 12));
+            root.addView(plus, p);
+        }
+        page(root, editing ? () -> {
+            editing = false;
+            selected.clear();
+            showList();
+        } : null);
+    }
+
+    private void deleteSelected() {
+        if (selected.isEmpty()) { Ui.toast(c, "请先选择要删除的栏目"); return; }
+        final List<Share.Group> targets = new ArrayList<>(selected);
+        LinearLayout body = Ui.column(c);
+        body.addView(Ui.text(c, "确定删除选中的 " + targets.size() + " 个栏目吗？删除后无法恢复。",
+                14, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 16));
+        TextView ok = Ui.button(c, "确认删除", true, () -> {
+            groups.removeAll(targets);
+            selected.clear();
+            editing = false;
+            commit();
+            showList();
+        });
+        ok.setBackground(Ui.round(c, Ui.DANGER, 12));
+        body.addView(ok, Ui.lp(-1, -2));
+        page(body, () -> { editing = true; showList(); });
     }
 
     private void confirmDelete(Share.Group g) {
@@ -459,58 +621,6 @@ public class RepoView extends FrameLayout {
         body.addView(ok, Ui.lp(-1, -2));
         page(body, this::showList);
     }
-
-    private void editGroupIntro(Share.Group g) {
-        LinearLayout body = Ui.column(c);
-        EditText e = new EditText(c);
-        e.setText(g.intro == null ? "" : g.intro);
-        e.setHint("一句话描述这个栏目的用途");
-        e.setTextSize(13);
-        e.setTextColor(Ui.TEXT); e.setHintTextColor(Ui.SUB);
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        e.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
-        e.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
-        e.setMinLines(3);
-        body.addView(e, Ui.margins(c, -1, -2, 0, 16, 0, 10));
-        body.addView(Ui.button(c, "保存简介", true, () -> {
-            g.intro = value(e).isEmpty() ? null : value(e);
-            commit(); showList();
-        }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
-        paged("栏目简介", body, this::showList);
-    }
-
-    private void editGroupTags(Share.Group g) {
-        LinearLayout body = Ui.column(c);
-        body.addView(Ui.text(c, "已有标签（点 ✕ 删除）：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
-        LinearLayout chips = Ui.row(c);
-        rebuildChips(chips, g.tags);
-        body.addView(chips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        body.addView(Ui.text(c, "添加标签：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
-        body.addView(defaultTagRow(c, g.tags, chips), Ui.margins(c, -1, -2, 0, 4, 0, 6));
-        EditText et = new EditText(c);
-        et.setHint("输入标签内容");
-        et.setTextSize(13);
-        et.setTextColor(Ui.TEXT); et.setHintTextColor(Ui.SUB);
-        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        et.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
-        et.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
-        body.addView(et, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        body.addView(Ui.button(c, "添加标签", true, () -> {
-            String s = et.getText().toString().trim();
-            if (s.isEmpty()) { Ui.toast(c, "请先输入标签内容"); return; }
-            if (g.tags.contains(s)) { Ui.toast(c, "该标签已存在"); return; }
-            g.tags.add(s);
-            et.setText("");
-            rebuildChips(chips, g.tags);
-        }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
-        body.addView(Ui.button(c, "保存标签", true, () -> {
-            commit(); showList();
-        }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
-        paged("栏目标签", body, this::showList);
-    }
-
     private void showDetail(Share.Group g) {
         LinearLayout body = Ui.column(c);
         if (g.intro != null && !g.intro.isEmpty()) {
@@ -659,9 +769,18 @@ public class RepoView extends FrameLayout {
                 }),
                 Ui.button(c, g == null ? "确定" : "保存", true, () -> {
                     List<String> cmds = new ArrayList<>();
-                    for (EditText f : fields) if (!value(f).isEmpty()) cmds.add(value(f));
+                    List<Share.Entry> entries = new ArrayList<>();
+                    for (int i = 0; i < fields.size(); i++) {
+                        String s = value(fields.get(i));
+                        if (s.isEmpty()) continue;
+                        Share.Entry e = new Share.Entry(s);
+                        List<Share.Entry> old = g == null ? Collections.emptyList() : g.cmds;
+                        if (i < old.size()) e.tags.addAll(old.get(i).tags);
+                        cmds.add(s);
+                        entries.add(e);
+                    }
                     if (cmds.isEmpty()) { Ui.toast(c, "请至少填写一条指令"); return; }
-                    askName(g, cmds, value(intro), new ArrayList<>(tagStore), sv);
+                    askName(g, entries, value(intro), new ArrayList<>(tagStore), sv);
                 })), Ui.margins(c, -1, -2, 0, 6, 0, 0));
         page(root, this::showList);
     }
@@ -678,20 +797,13 @@ public class RepoView extends FrameLayout {
         no.setMinWidth(Ui.dp(c, 26));
         EditText e = field(s, "输入一条指令");
         TextView paste = small("贴", () -> e.getText().insert(Math.max(0, e.getSelectionEnd()), Ui.paste(c)));
-        TextView up = small("↑", () -> {
-            int i = fields.indexOf(e);
-            if (i <= 0) return;
-            fields.remove(i); fields.add(i - 1, e);
-            rows.removeViewAt(i); rows.addView(row, i - 1);
-            number(rows);
-        });
         TextView del = small("✕", () -> {
             fields.remove(e); rows.removeView(row); number(rows);
         });
         del.setTextColor(Ui.DANGER);
         row.addView(no); row.addView(e, Ui.weight());
-        for (TextView b : new TextView[]{paste, up, del}) row.addView(b, Ui.margins(c, -2, -2, 3, 0, 0, 0));
-        paste.setMinWidth(Ui.dp(c, 30)); up.setMinWidth(Ui.dp(c, 30)); del.setMinWidth(Ui.dp(c, 30));
+        for (TextView b : new TextView[]{paste, del}) row.addView(b, Ui.margins(c, -2, -2, 3, 0, 0, 0));
+        paste.setMinWidth(Ui.dp(c, 30)); del.setMinWidth(Ui.dp(c, 30));
         fields.add(at, e);
         rows.addView(row, at, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         number(rows);
@@ -702,12 +814,12 @@ public class RepoView extends FrameLayout {
             ((TextView) ((LinearLayout) rows.getChildAt(i)).getChildAt(0)).setText((i + 1) + ".");
     }
 
-    private void askName(Share.Group g, List<String> cmds, String intro, List<String> gtags, View editor) {
+    private void askName(Share.Group g, List<Share.Entry> entries, String intro, List<String> gtags, View editor) {
         Runnable toEditor = () -> page(editor, this::showList);
         LinearLayout body = Ui.column(c);
         EditText name = field(g == null ? "" : g.name, "请输入栏目名字");
         body.addView(name, Ui.margins(c, -1, -2, 0, 16, 0, 12));
-        body.addView(Ui.text(c, "共 " + cmds.size() + " 条指令", 12, Ui.SUB));
+        body.addView(Ui.text(c, "共 " + entries.size() + " 条指令", 12, Ui.SUB));
         body.addView(Ui.button(c, "保存到仓库", true, () -> {
             String n = value(name).trim();
             if (n.isEmpty()) { Ui.toast(c, "请输入栏目名字"); return; }
@@ -716,8 +828,6 @@ public class RepoView extends FrameLayout {
             target.name = n;
             target.intro = intro.isEmpty() ? null : intro;
             target.tags.clear(); target.tags.addAll(gtags);
-            List<Share.Entry> entries = new ArrayList<>();
-            for (String s : cmds) entries.add(new Share.Entry(s));
             target.cmds.clear(); target.cmds.addAll(entries);
             commit(); Ui.toast(c, "已保存"); showList();
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));

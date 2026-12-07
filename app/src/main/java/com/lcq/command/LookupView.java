@@ -75,25 +75,19 @@ public class LookupView extends LinearLayout {
             if (at > 0) {
                 String s = input.getText().toString();
                 String before = s.substring(0, at);
-                // 跳过尾随空格，找到最后一个单词的结束位置
+                // 找到光标前最后一个非空格字符
                 int end = before.length() - 1;
                 while (end >= 0 && before.charAt(end) == ' ') end--;
                 if (end < 0) {
-                    // 光标前全是空格：退一格
+                    // 光标前全是空格：只退一个字符
                     set(s.substring(0, at - 1) + s.substring(at), at - 1);
-                } else {
-                    int start = before.lastIndexOf(' ', end);
-                    int newAt;
-                    String newS;
-                    if (start >= 0) {
-                        newS = s.substring(0, start) + s.substring(at);
-                        newAt = start;
-                    } else {
-                        newS = s.substring(at);
-                        newAt = 0;
-                    }
-                    set(newS, newAt);
+                    return;
                 }
+                // 向前找单词起始位置，但不跳过前面的空格（保留空格）
+                int wordStart = end;
+                while (wordStart > 0 && before.charAt(wordStart - 1) != ' ') wordStart--;
+                String newS = s.substring(0, wordStart) + s.substring(at);
+                set(newS, wordStart);
             }
         }), weightGap(c));
         tools.addView(Ui.button(c, "空格", false, () -> insert(" ")), weightGap(c));
@@ -243,24 +237,42 @@ public class LookupView extends LinearLayout {
     /** 每次展示悬浮窗时换一条提示语。 */
     void randomizeHint() { input.setHint(Tips.next()); }
 
-    /** 播放声音：优先 CHelper 音频 URL，下载到缓存后播放。 */
+    /** 播放声音：优先 CHelper 音频 URL，下载到缓存后播放（下载在后台线程，不阻塞 UI）。 */
     private void playSound(Context c, String soundId) {
+        Context app = c.getApplicationContext();
         String fileName = soundId.replace(':', '_') + ".ogg";
-        File dir = new File(c.getCacheDir(), "sounds");
+        File dir = new File(app.getCacheDir(), "sounds");
         File f = new File(dir, fileName);
+        if (!f.exists()) {
+            Ui.toast(c, "正在下载声音：" + soundId);
+            new Thread(() -> {
+                try {
+                    String url = Icons.soundUrl(app, soundId);
+                    if (url == null) { MAIN_POST(c, () -> Ui.toast(c, "没有该声音的音频地址：" + soundId)); return; }
+                    Online.Net.Res res = Online.Net.get(url, 4 * 1024 * 1024);
+                    byte[] data = res.data;
+                    if (data == null) { MAIN_POST(c, () -> Ui.toast(c, "声音文件下载失败：" + soundId)); return; }
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+                    try { out.write(data); } finally { out.close(); }
+                    MAIN_POST(c, () -> playSoundFile(c, f.getAbsolutePath(), soundId));
+                } catch (Exception e) {
+                    MAIN_POST(c, () -> Ui.toast(c, "播放失败：" + e.getMessage()));
+                }
+            }, "LCQ-sound").start();
+            return;
+        }
+        playSoundFile(c, f.getAbsolutePath(), soundId);
+    }
+
+    private static void MAIN_POST(Context c, Runnable r) {
+        new android.os.Handler(c.getMainLooper()).post(r);
+    }
+
+    private static void playSoundFile(Context c, String path, String soundId) {
         android.media.MediaPlayer mp = new android.media.MediaPlayer();
         try {
-            if (!f.exists()) {
-                String url = Icons.soundUrl(c, soundId);
-                byte[] data = null;
-                Online.Net.Res res = Online.Net.get(url, 4 * 1024 * 1024);
-                if (res.data != null) data = res.data;
-                if (data == null) { Ui.toast(c, "声音文件下载失败：" + soundId); return; }
-                if (!dir.exists()) dir.mkdirs();
-                java.io.FileOutputStream out = new java.io.FileOutputStream(f);
-                try { out.write(data); } finally { out.close(); }
-            }
-            mp.setDataSource(f.getAbsolutePath());
+            mp.setDataSource(path);
             mp.prepare();
             mp.start();
             Ui.toast(c, "正在试听：" + soundId);

@@ -301,11 +301,11 @@ public class Cmd {
                     Comparator.comparing(x -> x.getKey().toLowerCase(Locale.ROOT));
             prefix.sort(byName); abbr.sort(byName); contains.sort(byName);
             for (Map.Entry<String, String> e : prefix)
-                r.list.add(new Sug(dispName(e.getKey()), e.getValue(), lead + e.getKey(), true, from));
+                r.list.add(new Sug(e.getKey(), e.getValue(), lead + e.getKey(), true, from));
             for (Map.Entry<String, String> e : abbr)
-                r.list.add(new Sug(dispName(e.getKey()), e.getValue() + " · 首字母匹配", lead + e.getKey(), true, from));
+                r.list.add(new Sug(e.getKey(), e.getValue() + " · 首字母匹配", lead + e.getKey(), true, from));
             for (Map.Entry<String, String> e : contains)
-                r.list.add(new Sug(dispName(e.getKey()), e.getValue(), lead + e.getKey(), true, from));
+                r.list.add(new Sug(e.getKey(), e.getValue(), lead + e.getKey(), true, from));
             r.hint = "选择或输入指令，支持中文搜索";
             return;
         }
@@ -632,9 +632,6 @@ public class Cmd {
 
     private void json(Result r, Tok cur, String v, String d) { r.list.add(new Sug(d, v, v, true, cur.start)); }
 
-    private void typed(Result r, Tok cur, String d) {
-        if (!cur.s.isEmpty()) r.list.add(new Sug(cur.s, d, cur.s, true, cur.start));
-    }
 
     /**
      * 英文输入：只列出以输入内容开头的 ID（输入 p 不会再出现 apple）；输入 2 个以上字母时，
@@ -746,16 +743,5 @@ public class Cmd {
         int from = Math.min(s.from, input.length());
         String head = input.substring(0, from);
         return head + s.insert + (s.space ? " " : "");
-    }
-
-    /** 把旧 ID 显示为新中文名，如 horsearmoriron -> iron_horse_armor */
-    private static String dispName(String id) {
-        return switch (id) {
-            case "horsearmoriron" -> "iron_horse_armor";
-            case "horsearmordiamond" -> "diamond_horse_armor";
-            case "horsearmorgold" -> "golden_horse_armor";
-            case "horsearmorleather" -> "leather_horse_armor";
-            default -> id;
-        };
     }
 }

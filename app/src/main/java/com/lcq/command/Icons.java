@@ -81,7 +81,7 @@ public class Icons {
         ID_ALIAS.put("white_wool_double_slab", "white_wool_slab");
         ID_ALIAS.put("yellow_concrete_double_slab", "yellow_concrete_slab");
         ID_ALIAS.put("yellow_wool_double_slab", "yellow_wool_slab");
-        ID_ALIAS.put("note_block", "noteblock");
+        // note_block 与 noteblock 两个图标都在，无需别名
     }
 
     static void ensureMedia(Context app) {
@@ -251,17 +251,5 @@ public class Icons {
         } catch (Exception ignored) { }
     }
 
-    /** 将物品 ID 转换为 Wiki 文件名格式：acacia_log -> Acacia Log */
-    private static String toWikiName(String id) {
-        StringBuilder sb = new StringBuilder();
-        String[] parts = id.split("_");
-        for (int i = 0; i < parts.length; i++) {
-            if (i > 0) sb.append(' ');
-            String p = parts[i];
-            if (p.isEmpty()) continue;
-            sb.append(Character.toUpperCase(p.charAt(0)));
-            if (p.length() > 1) sb.append(p.substring(1));
-        }
-        return sb.toString();
-    }
+
 }
