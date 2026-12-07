@@ -1,18 +1,22 @@
 package com.lcq.command;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.text.InputType;
 import android.view.*;
+import android.view.animation.*;
 import android.widget.*;
 import java.util.*;
 
-/** 指令仓库：栏目列表、栏目详情、编辑器、分享码导入。全部在窗口内切换页面。 */
 public class RepoView extends FrameLayout {
     private final Context c;
     private final List<Share.Group> groups;
-    private Runnable back; // null 表示已在列表首页
-    /** 供快速选择的两个默认标签预设。 */
+    private Runnable back;
     private static final String[] DEFAULT_TAGS = {"输入框", "命令方块"};
+
+    /** 当前处于左滑展开状态的卡片及操作条宽度，用于点击其他处收起。 */
+    private View expandedCard = null;
+    private float expandedTx = 0f;
 
     public RepoView(Context context) {
         super(context);
@@ -21,13 +25,13 @@ public class RepoView extends FrameLayout {
         showList();
     }
 
-    /** 返回上一页；已在首页时返回 false。 */
     public boolean goBack() {
         if (back == null) return false;
         back.run(); return true;
     }
 
     private void page(View v, Runnable onBack) {
+        collapseExpanded();
         back = onBack;
         removeAllViews();
         if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
@@ -51,7 +55,6 @@ public class RepoView extends FrameLayout {
         ScrollView s = new ScrollView(c); s.addView(v); return s;
     }
 
-    /** 固定标题栏 + 可滚动内容：内容再长，返回按钮也不会被滚出屏幕。 */
     private void paged(String title, View content, Runnable onBack) {
         LinearLayout root = Ui.column(c);
         root.addView(titleBar(title, onBack));
@@ -81,7 +84,6 @@ public class RepoView extends FrameLayout {
         return t;
     }
 
-    /** 把标签显示成“[标签]”小药丸，右侧带删除号。 */
     private LinearLayout tagChip(String label, Runnable onRemove) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -91,7 +93,6 @@ public class RepoView extends FrameLayout {
         t.setPadding(Ui.dp(c, 6), Ui.dp(c, 3), Ui.dp(c, 4), Ui.dp(c, 3));
         t.setBackground(Ui.round(c, 0xFFE3F2FD, 8));
         row.addView(t);
-        // 只有传入删除回调时才显示小叉，否则只读展示（避免空回调点击崩溃）
         if (onRemove != null) {
             TextView x = Ui.text(c, "✕", 11, Ui.DANGER);
             x.setGravity(Gravity.CENTER);
@@ -102,7 +103,6 @@ public class RepoView extends FrameLayout {
         return row;
     }
 
-    /** 标签编辑区：显示已有标签药丸（可删除），下方是自定义输入框+添加。 */
     private LinearLayout tagEditor(Context ctx, List<String> tags) {
         LinearLayout box = Ui.column(ctx);
         box.setPadding(0, Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8));
@@ -110,11 +110,8 @@ public class RepoView extends FrameLayout {
         LinearLayout chips = Ui.row(ctx);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         box.addView(chips);
-
-        // 重建芯片：始终带删除回调，避免重建后失去交互
         rebuildChips(chips, tags);
 
-        // 自定义输入框 + 添加
         LinearLayout custom = Ui.row(ctx);
         EditText et = new EditText(ctx);
         et.setHint("输入标签内容（不填则不加）");
@@ -138,7 +135,6 @@ public class RepoView extends FrameLayout {
         return box;
     }
 
-    /** 两个默认标签一键添加：输入框 / 命令方块。 */
     private LinearLayout defaultTagRow(Context ctx, List<String> tags, LinearLayout chips) {
         LinearLayout row = Ui.row(ctx);
         for (String def : DEFAULT_TAGS) {
@@ -154,7 +150,6 @@ public class RepoView extends FrameLayout {
         return row;
     }
 
-    /** 按标签列表重建药丸，每个药丸自带删除回调。 */
     private void rebuildChips(LinearLayout chips, List<String> tags) {
         chips.removeAllViews();
         for (String tag : new ArrayList<>(tags)) {
@@ -165,7 +160,166 @@ public class RepoView extends FrameLayout {
         }
     }
 
+    private void collapseExpanded() {
+        if (expandedCard != null) {
+            expandedCard.animate().translationX(expandedTx).setDuration(150).start();
+            expandedCard = null;
+            expandedTx = 0f;
+        }
+    }
+
+    /** 左滑栏目项：底层操作条 + 上层内容卡片，向左滑露出操作。 */
+    private View makeGroupItem(Share.Group g) {
+        int opW = Ui.dp(c, 150);
+
+        FrameLayout wrap = new FrameLayout(c);
+
+        // 底层操作条（向右偏移 opW，初始隐藏在卡片右侧）
+        LinearLayout ops = new LinearLayout(c);
+        ops.setOrientation(LinearLayout.HORIZONTAL);
+        ops.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        ops.setBackground(Ui.round(c, 0xFFFFFFFF, 14));
+        ops.setLayoutParams(new FrameLayout.LayoutParams(opW, -1, Gravity.END));
+        ops.setTranslationX(opW);
+
+        TextView pin = new TextView(c);
+        pin.setText(g.pinned ? "取消置顶" : "置顶");
+        pin.setTextSize(13); pin.setTextColor(Ui.TEXT);
+        pin.setGravity(Gravity.CENTER);
+        pin.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        pin.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
+        Ui.press(pin, () -> {
+            collapseExpanded();
+            g.pinned = !g.pinned;
+            commit();
+            showList();
+            Ui.toast(c, g.pinned ? "已置顶" + g.name : "已取消置顶" + g.name);
+        });
+
+        TextView editItem = new TextView(c);
+        editItem.setText("编辑");
+        editItem.setTextSize(13); editItem.setTextColor(Ui.TEXT);
+        editItem.setGravity(Gravity.CENTER);
+        editItem.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        editItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
+        Ui.press(editItem, () -> {
+            collapseExpanded();
+            RepoView.this.edit(g);
+        });
+
+        TextView shareItem = new TextView(c);
+        shareItem.setText("分享");
+        shareItem.setTextSize(13); shareItem.setTextColor(0xFF00ACC1);
+        shareItem.setGravity(Gravity.CENTER);
+        shareItem.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        shareItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
+        Ui.press(shareItem, () -> {
+            collapseExpanded();
+            Ui.copy(c, Share.encode(g), g.name + " 分享码已复制，发给朋友即可添加");
+        });
+
+        TextView deleteItem = new TextView(c);
+        deleteItem.setText("删除");
+        deleteItem.setTextSize(13); deleteItem.setTextColor(Ui.DANGER);
+        deleteItem.setGravity(Gravity.CENTER);
+        deleteItem.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        deleteItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
+        Ui.press(deleteItem, () -> {
+            collapseExpanded();
+            confirmDelete(g);
+        });
+
+        ops.addView(pin, new LinearLayout.LayoutParams(0, -1, 1f));
+        ops.addView(editItem, new LinearLayout.LayoutParams(0, -1, 1f));
+        ops.addView(shareItem, new LinearLayout.LayoutParams(0, -1, 1f));
+        ops.addView(deleteItem, new LinearLayout.LayoutParams(0, -1, 1f));
+        wrap.addView(ops);
+
+        // 上层内容卡片
+        LinearLayout card = card();
+        // 置顶时背景稍深，左侧加置顶标记
+        if (g.pinned) {
+            card.setBackground(Ui.round(c, 0xFFF1F6FF, 14));
+            View pinBar = new View(c);
+            pinBar.setBackgroundColor(Ui.ACCENT);
+            LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(Ui.dp(c, 4), -1);
+            card.addView(pinBar, 0, pinLp);
+        }
+
+        LinearLayout top = Ui.row(c);
+        TextView name = Ui.text(c, (g.pinned ? "📌 " : "") + g.name + "  ·  " + g.cmds.size() + " 条", 15, Ui.TEXT);
+        name.setSingleLine(false);
+        top.addView(name, Ui.weight());
+        for (String tag : g.tags) {
+            top.addView(tagChip(tag, null), Ui.margins(c, -2, -2, 6, 0, 0, 0));
+        }
+        card.addView(top);
+        if (g.intro != null && !g.intro.isEmpty()) {
+            TextView intro = Ui.text(c, g.intro, 12, Ui.SUB);
+            intro.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 8));
+            card.addView(intro);
+        }
+
+        card.setOnClickListener(v -> {
+            collapseExpanded();
+            showDetail(g);
+        });
+
+        // 左滑手势
+        final float[] startX = {0};
+        final float[] startY = {0};
+        final boolean[] moved = {false};
+        card.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startX[0] = e.getRawX();
+                    startY[0] = e.getRawY();
+                    moved[0] = false;
+                    collapseExpanded();
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (!moved[0]) {
+                        float dx = Math.abs(e.getRawX() - startX[0]);
+                        float dy = Math.abs(e.getRawY() - startY[0]);
+                        if (dx > Ui.dp(c, 12) && dx > dy * 1.5f) moved[0] = true;
+                    }
+                    if (moved[0]) {
+                        float dx = e.getRawX() - startX[0];
+                        if (dx < 0) {
+                            v.setTranslationX(Math.max(-opW, dx));
+                            return true;
+                        }
+                    }
+                    return false;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (moved[0]) {
+                        float endX = v.getTranslationX();
+                        if (endX < -opW / 3f) {
+                            v.animate().translationX(-opW).setDuration(150).start();
+                            expandedCard = v;
+                            expandedTx = -opW;
+                        } else {
+                            v.animate().translationX(0).setDuration(150).start();
+                        }
+                        moved[0] = false;
+                        return true;
+                    }
+                    return false;
+            }
+            return false;
+        });
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2);
+        lp.rightMargin = opW;
+        card.setLayoutParams(lp);
+        wrap.addView(card);
+
+        return wrap;
+    }
+
     private void showList() {
+        collapseExpanded();
         FrameLayout root = new FrameLayout(c);
         LinearLayout body = Ui.column(c);
         body.addView(Ui.text(c, "指令仓库", 16, Ui.TEXT), Ui.margins(c, -1, -2, 4, 2, 0, 8));
@@ -175,27 +329,9 @@ public class RepoView extends FrameLayout {
         if (sorted.isEmpty()) body.addView(Ui.text(c, "还没有栏目，点右下角 + 添加", 13, Ui.SUB));
         int delay = 0;
         for (final Share.Group g : sorted) {
-            LinearLayout card = card();
-            LinearLayout top = Ui.row(c);
-            TextView name = Ui.text(c, (g.pinned ? "📌 " : "") + g.name + "  ·  " + g.cmds.size() + " 条", 15, Ui.TEXT);
-            name.setSingleLine(false);
-            top.addView(name, Ui.weight());
-            for (String tag : g.tags) {
-                top.addView(tagChip(tag, null), Ui.margins(c, -2, -2, 6, 0, 0, 0));
-            }
-            card.addView(top);
-            if (g.intro != null && !g.intro.isEmpty()) {
-                TextView intro = Ui.text(c, g.intro, 12, Ui.SUB);
-                intro.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 8));
-                card.addView(intro);
-            }
-            Ui.press(card, () -> showDetail(g));
-            card.setOnLongClickListener(v -> {
-                showGroupMenu(g);
-                return true;
-            });
-            body.addView(card, Ui.margins(c, -1, -2, 0, 0, 0, 8));
-            Ui.enter(card, Math.min(delay += 40, 320));
+            View item = makeGroupItem(g);
+            body.addView(item, Ui.margins(c, -1, -2, 0, 0, 0, 8));
+            Ui.enter(item, Math.min(delay += 40, 320));
         }
         body.setPadding(0, 0, 0, Ui.dp(c, 70));
         root.addView(scroll(body), new LayoutParams(-1, -1));
@@ -208,56 +344,6 @@ public class RepoView extends FrameLayout {
         page(root, null);
     }
 
-    /** 长按栏目后显示居中的悬浮菜单；点击菜单外部自动关闭。 */
-    private void showGroupMenu(Share.Group g) {
-        LinearLayout menu = Ui.column(c);
-        menu.setBackground(Ui.round(c, 0xFFFFFFFF, 16));
-        menu.setElevation(Ui.dp(c, 14));
-        menu.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
-
-        PopupWindow popup = new PopupWindow(menu, Ui.dp(c, 210), -2, true);
-        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-        popup.setOutsideTouchable(true);
-        popup.setTouchable(true);
-        popup.setElevation(Ui.dp(c, 14));
-
-        TextView pin = menuItem(g.pinned ? "取消置顶" : "置顶", false);
-        TextView editIntro = menuItem("编辑简介", false);
-        TextView editTags = menuItem("编辑标签", false);
-        TextView edit = menuItem("编辑", false);
-        TextView share = menuItem("分享", false);
-        TextView delete = menuItem("删除", true);
-        menu.addView(pin, Ui.lp(-1, Ui.dp(c, 44)));
-        menu.addView(editIntro, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
-        menu.addView(editTags, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
-        menu.addView(edit, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
-        menu.addView(share, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
-        menu.addView(delete, Ui.margins(c, -1, Ui.dp(c, 44), 0, 4, 0, 0));
-
-        pin.setOnClickListener(v -> {
-            popup.dismiss();
-            g.pinned = !g.pinned;
-            commit();
-            showList();
-        });
-        editIntro.setOnClickListener(v -> { popup.dismiss(); editGroupIntro(g); });
-        editTags.setOnClickListener(v -> { popup.dismiss(); editGroupTags(g); });
-        edit.setOnClickListener(v -> { popup.dismiss(); RepoView.this.edit(g); });
-        share.setOnClickListener(v -> {
-            popup.dismiss();
-            Ui.copy(c, Share.encode(g), "分享码已复制，发给朋友即可添加");
-        });
-        delete.setOnClickListener(v -> { popup.dismiss(); confirmDelete(g); });
-        popup.showAtLocation(this, Gravity.CENTER, 0, 0);
-    }
-
-    private TextView menuItem(String label, boolean danger) {
-        TextView item = Ui.text(c, label, 15, danger ? Ui.DANGER : Ui.TEXT);
-        item.setGravity(Gravity.CENTER);
-        item.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-        return item;
-    }
-
     private void confirmDelete(Share.Group g) {
         LinearLayout body = Ui.column(c);
         body.addView(titleBar("删除栏目", this::showList));
@@ -268,7 +354,6 @@ public class RepoView extends FrameLayout {
         page(body, this::showList);
     }
 
-    /** 编辑栏目简介。 */
     private void editGroupIntro(Share.Group g) {
         LinearLayout body = Ui.column(c);
         EditText e = new EditText(c);
@@ -289,7 +374,6 @@ public class RepoView extends FrameLayout {
         paged("栏目简介", body, this::showList);
     }
 
-    /** 编辑栏目的标签（无上限，可自定义，可留空）。 */
     private void editGroupTags(Share.Group g) {
         LinearLayout body = Ui.column(c);
         body.addView(Ui.text(c, "已有标签（点 ✕ 删除）：", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
@@ -372,7 +456,6 @@ public class RepoView extends FrameLayout {
         return e;
     }
 
-    /** 指令内容原样保存（空格有意义），只把换行去掉。 */
     private static String value(EditText e) { return e.getText().toString().replace("\n", "").replace("\r", ""); }
 
     private void editOne(Share.Group g, int at) {
@@ -411,14 +494,11 @@ public class RepoView extends FrameLayout {
         paged("编辑第 " + (at + 1) + " 条", body, () -> showDetail(g));
     }
 
-    /** g 为 null 时新建栏目。 */
     private void edit(Share.Group g) {
-        // 外层容器：标题栏固定，下面可滚动，底部按钮固定
         LinearLayout root = Ui.column(c);
         root.addView(titleBar(g == null ? "新建栏目" : "编辑栏目", this::showList));
 
         LinearLayout body = Ui.column(c);
-        // 栏目简介
         EditText intro = new EditText(c);
         intro.setText(g == null ? "" : (g.intro == null ? "" : g.intro));
         intro.setHint("栏目简介（一句话描述用途）");
@@ -431,12 +511,10 @@ public class RepoView extends FrameLayout {
         intro.setMinLines(2);
         body.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         body.addView(intro, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        // 栏目标签
         body.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout gChips = Ui.row(c);
         if (g != null) rebuildChips(gChips, g.tags);
         body.addView(gChips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        // 新建栏目时 g 为 null，用一个临时列表承载标签
         final List<String> tagStore = (g == null) ? new ArrayList<>() : g.tags;
         body.addView(defaultTagRow(c, tagStore, gChips), Ui.margins(c, -1, -2, 0, 4, 0, 6));
         EditText gEt = new EditText(c);
@@ -457,7 +535,6 @@ public class RepoView extends FrameLayout {
             rebuildChips(gChips, tagStore);
         });
         body.addView(gAdd, Ui.margins(c, -1, -2, 0, 6, 0, 0));
-        // 指令列表
         body.addView(Ui.text(c, "指令内容", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout rows = Ui.column(c);
         final List<EditText> fields = new ArrayList<>();
