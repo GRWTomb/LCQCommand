@@ -9,7 +9,6 @@ import android.os.*;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.*;
-import android.view.animation.*;
 import android.widget.*;
 
 /** 前台服务：管理悬浮图标和悬浮面板。 */
@@ -72,14 +71,8 @@ public class FloatService extends Service {
             drag(bubble, bubble, bubbleLp, this::togglePanel);
         }
         clamp(bubbleLp);
-        bubble.setAlpha(0f); bubble.setScaleX(0.6f); bubble.setScaleY(0.6f);
+        bubble.setAlpha(Store.opacity(ui) / 100f); bubble.setScaleX(1f); bubble.setScaleY(1f);
         wm.addView(bubble, bubbleLp);
-        bubble.animate()
-                .alpha(Store.opacity(ui) / 100f)
-                .scaleX(1f).scaleY(1f)
-                .setDuration(300)
-                .setInterpolator(new DecelerateInterpolator(1.6f))
-                .start();
     }
 
     private void togglePanel() {
@@ -102,18 +95,12 @@ public class FloatService extends Service {
         size();
         panel.randomizeTips();
         open = true;
-        panel.setAlpha(0f); panel.setScaleX(0.92f); panel.setScaleY(0.92f);
+        panel.setAlpha(Store.opacity(ui) / 100f); panel.setScaleX(1f); panel.setScaleY(1f);
         panel.setPivotX(Ui.dp(ui, 24)); panel.setPivotY(0);
         wm.addView(panel, panelLp);
         // 气泡始终在面板最上层，不改变气泡位置
         wm.removeViewImmediate(bubble);
         wm.addView(bubble, bubbleLp);
-        panel.animate()
-                .alpha(Store.opacity(ui) / 100f)
-                .scaleX(1f).scaleY(1f)
-                .setDuration(260)
-                .setInterpolator(new DecelerateInterpolator(1.6f))
-                .start();
     }
 
     /** 把气泡移到面板旁边，确保不被面板遮挡。 */
@@ -150,16 +137,7 @@ public class FloatService extends Service {
         if (!open) return;
         open = false;
         panel.randomizeTips();
-        panel.animate()
-                .alpha(0f).scaleX(0.92f).scaleY(0.92f)
-                .setDuration(220)
-                .setInterpolator(new AccelerateInterpolator(1.4f))
-                .withEndAction(() -> {
-                    if (!open) { // 再次检查，防止动画执行期间又被打开
-                        wm.removeView(panel);
-                    }
-                })
-                .start();
+        wm.removeView(panel);
     }
 
     private void size() {
