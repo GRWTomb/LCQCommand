@@ -70,9 +70,31 @@ public class LookupView extends LinearLayout {
 
         LinearLayout tools = Ui.row(c);
         tools.addView(Ui.button(c, "清空", false, () -> set("", 0)), Ui.weight());
-        tools.addView(Ui.button(c, "退一格", false, () -> {
+        tools.addView(Ui.button(c, "退一项", false, () -> {
             int at = cursor();
-            if (at > 0) { String s = input.getText().toString(); set(s.substring(0, at - 1) + s.substring(at), at - 1); }
+            if (at > 0) {
+                String s = input.getText().toString();
+                String before = s.substring(0, at);
+                // 跳过尾随空格，找到最后一个单词的结束位置
+                int end = before.length() - 1;
+                while (end >= 0 && before.charAt(end) == ' ') end--;
+                if (end < 0) {
+                    // 光标前全是空格：退一格
+                    set(s.substring(0, at - 1) + s.substring(at), at - 1);
+                } else {
+                    int start = before.lastIndexOf(' ', end);
+                    int newAt;
+                    String newS;
+                    if (start >= 0) {
+                        newS = s.substring(0, start) + s.substring(at);
+                        newAt = start;
+                    } else {
+                        newS = s.substring(at);
+                        newAt = 0;
+                    }
+                    set(newS, newAt);
+                }
+            }
         }), weightGap(c));
         tools.addView(Ui.button(c, "空格", false, () -> insert(" ")), weightGap(c));
         tools.addView(Ui.button(c, "粘贴", false, () -> insert(Ui.paste(c))), weightGap(c));
