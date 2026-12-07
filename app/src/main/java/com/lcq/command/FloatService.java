@@ -136,7 +136,6 @@ public class FloatService extends Service {
     private void closePanel() {
         if (!open) return;
         open = false;
-        panel.randomizeTips();
         wm.removeView(panel);
     }
 

@@ -41,6 +41,14 @@ public class Icons {
     private static final Map<String, String> MEDIA_URL = new HashMap<>();
     // 声音 URL 映射：soundId -> wiki 音频地址（严格优先）
     private static final Map<String, String> SOUND_URL = new HashMap<>();
+    // ID 别名：dict.txt 里的连写 ID -> CHelper 映射里的下划线 ID（如 horsearmoriron -> iron_horse_armor）
+    private static final Map<String, String> ID_ALIAS = new HashMap<>();
+    static {
+        ID_ALIAS.put("horsearmoriron", "iron_horse_armor");
+        ID_ALIAS.put("horsearmordiamond", "diamond_horse_armor");
+        ID_ALIAS.put("horsearmorgold", "golden_horse_armor");
+        ID_ALIAS.put("horsearmorleather", "leather_horse_armor");
+    }
 
     static void ensureMedia(Context app) {
         if (mediaLoaded) return;
@@ -81,11 +89,18 @@ public class Icons {
         Context app = c.getApplicationContext();
         ensureMedia(app);
 
+        // 应用 ID 别名：让连写 ID 也能命中 CHelper 映射（优先级最高）
+        String aliasId = ID_ALIAS.get(id);
+
         // 1. 优先内置：直接匹配 <id>.png（均按 CHelper URL 下载的真实贴图）
         Bitmap local = loadAsset(app, id);
         if (local != null) { MEM.put(id, local); return local; }
+        if (aliasId != null) {
+            Bitmap localAlias = loadAsset(app, aliasId);
+            if (localAlias != null) { MEM.put(id, localAlias); return localAlias; }
+        }
 
-        // 2. 只有 CHelper 映射里有 URL 才去联网下载
+        // 2. 只有 CHelper 映射里有 URL 才去联网下载（优先别名 ID，再原 ID）
         Long retry = RETRY_AT.get(id);
         if (retry != null && System.currentTimeMillis() < retry) return null;
         if (!LOADING.add(id)) return null;
@@ -146,12 +161,20 @@ public class Icons {
     }
 
     private static Bitmap load(Context app, String id) {
+        // 应用 ID 别名（如 horsearmoriron -> iron_horse_armor），让 CHelper 映射命中
+        String aliasId = ID_ALIAS.get(id);
+
         // 1. 先读内置图标（按 CHelper URL 下载的真实贴图）
         Bitmap asset = loadAsset(app, id);
         if (asset != null) return asset;
+        if (aliasId != null) {
+            Bitmap assetAlias = loadAsset(app, aliasId);
+            if (assetAlias != null) return assetAlias;
+        }
 
-        // 2. CHelper URL 映射：优先下载（严格优先级最高）
+        // 2. CHelper URL 映射：优先下载（严格优先级最高，没有就不显示图标）
         String url = MEDIA_URL.get(id);
+        if (url == null && aliasId != null) url = MEDIA_URL.get(aliasId);
         if (url != null) {
             byte[] data = fetch(url, 2 * 1024 * 1024);
             if (data != null) {
@@ -163,42 +186,8 @@ public class Icons {
             }
         }
 
-        // 3. CHelper 没有此 ID，自动联网搜索 Wiki（兜底，优先级低于 CHelper）
-        Bitmap wiki = fetchWiki(app, id);
-        if (wiki != null) return wiki;
-
-        // 还是没有，放弃
+        // CHelper 没有此 ID，不再联网搜 Wiki，直接不显示图标，绝不出错位
         MISSING.add(id);
-        return null;
-    }
-
-    /** 自动联网搜索 Wiki：尝试 Invicon / ItemSprite 多种命名，避免显示错误图标。 */
-    private static Bitmap fetchWiki(Context app, String id) {
-        List<String> names = new ArrayList<>();
-        names.add(id);                                    // horsearmoriron
-        names.add(toWikiName(id));                        // Iron Horse Armor
-        names.add(id.replace('_', '-'));                  // iron-horse-armor
-        names.add(id.replace("_", ""));                   // ironhorsearmor
-
-        List<String> prefixes = new ArrayList<>();
-        prefixes.add("Invicon ");
-        prefixes.add("ItemSprite ");
-
-        for (String prefix : prefixes) {
-            for (String name : names) {
-                String url = "https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode(prefix + name + ".png");
-                try {
-                    byte[] data = fetch(url, 2 * 1024 * 1024);
-                    if (data != null) {
-                        Bitmap bm = decode(data);
-                        if (bm != null) {
-                            saveCache(app, id, data);
-                            return bm;
-                        }
-                    }
-                } catch (Throwable ignored) { }
-            }
-        }
         return null;
     }
 
