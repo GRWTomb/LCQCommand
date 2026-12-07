@@ -48,6 +48,40 @@ public class Icons {
         ID_ALIAS.put("horsearmordiamond", "diamond_horse_armor");
         ID_ALIAS.put("horsearmorgold", "golden_horse_armor");
         ID_ALIAS.put("horsearmorleather", "leather_horse_armor");
+        // double_slab -> slab（CHelper 只有 slab 没有 double_slab）
+        ID_ALIAS.put("black_concrete_double_slab", "black_concrete_slab");
+        ID_ALIAS.put("black_wool_double_slab", "black_wool_slab");
+        ID_ALIAS.put("blue_concrete_double_slab", "blue_concrete_slab");
+        ID_ALIAS.put("blue_wool_double_slab", "blue_wool_slab");
+        ID_ALIAS.put("brown_concrete_double_slab", "brown_concrete_slab");
+        ID_ALIAS.put("brown_wool_double_slab", "brown_wool_slab");
+        ID_ALIAS.put("cyan_concrete_double_slab", "cyan_concrete_slab");
+        ID_ALIAS.put("cyan_wool_double_slab", "cyan_wool_slab");
+        ID_ALIAS.put("gray_concrete_double_slab", "gray_concrete_slab");
+        ID_ALIAS.put("gray_wool_double_slab", "gray_wool_slab");
+        ID_ALIAS.put("green_concrete_double_slab", "green_concrete_slab");
+        ID_ALIAS.put("green_wool_double_slab", "green_wool_slab");
+        ID_ALIAS.put("light_blue_concrete_double_slab", "light_blue_concrete_slab");
+        ID_ALIAS.put("light_blue_wool_double_slab", "light_blue_wool_slab");
+        ID_ALIAS.put("light_gray_concrete_double_slab", "light_gray_concrete_slab");
+        ID_ALIAS.put("light_gray_wool_double_slab", "light_gray_wool_slab");
+        ID_ALIAS.put("lime_concrete_double_slab", "lime_concrete_slab");
+        ID_ALIAS.put("lime_wool_double_slab", "lime_wool_slab");
+        ID_ALIAS.put("magenta_concrete_double_slab", "magenta_concrete_slab");
+        ID_ALIAS.put("magenta_wool_double_slab", "magenta_wool_slab");
+        ID_ALIAS.put("orange_concrete_double_slab", "orange_concrete_slab");
+        ID_ALIAS.put("orange_wool_double_slab", "orange_wool_slab");
+        ID_ALIAS.put("pink_concrete_double_slab", "pink_concrete_slab");
+        ID_ALIAS.put("pink_wool_double_slab", "pink_wool_slab");
+        ID_ALIAS.put("purple_concrete_double_slab", "purple_concrete_slab");
+        ID_ALIAS.put("purple_wool_double_slab", "purple_wool_slab");
+        ID_ALIAS.put("red_concrete_double_slab", "red_concrete_slab");
+        ID_ALIAS.put("red_wool_double_slab", "red_wool_slab");
+        ID_ALIAS.put("white_concrete_double_slab", "white_concrete_slab");
+        ID_ALIAS.put("white_wool_double_slab", "white_wool_slab");
+        ID_ALIAS.put("yellow_concrete_double_slab", "yellow_concrete_slab");
+        ID_ALIAS.put("yellow_wool_double_slab", "yellow_wool_slab");
+        ID_ALIAS.put("note_block", "noteblock");
     }
 
     static void ensureMedia(Context app) {
