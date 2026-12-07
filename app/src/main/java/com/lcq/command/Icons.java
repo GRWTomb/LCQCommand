@@ -172,20 +172,33 @@ public class Icons {
         return null;
     }
 
-    /** 自动联网搜索 Wiki：只做精确 Invicon 匹配，不乱拼其他贴图，避免显示错误图标。 */
+    /** 自动联网搜索 Wiki：尝试 Invicon / ItemSprite 多种命名，避免显示错误图标。 */
     private static Bitmap fetchWiki(Context app, String id) {
-        // Invicon <Name>.png 是 CHelper/Wiki 图标的标准命名，只尝试这一个精确 URL
-        String url = "https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode("Invicon " + toWikiName(id) + ".png");
-        try {
-            byte[] data = fetch(url, 2 * 1024 * 1024);
-            if (data != null) {
-                Bitmap bm = decode(data);
-                if (bm != null) {
-                    saveCache(app, id, data);
-                    return bm;
-                }
+        List<String> names = new ArrayList<>();
+        names.add(id);                                    // horsearmoriron
+        names.add(toWikiName(id));                        // Iron Horse Armor
+        names.add(id.replace('_', '-'));                  // iron-horse-armor
+        names.add(id.replace("_", ""));                   // ironhorsearmor
+
+        List<String> prefixes = new ArrayList<>();
+        prefixes.add("Invicon ");
+        prefixes.add("ItemSprite ");
+
+        for (String prefix : prefixes) {
+            for (String name : names) {
+                String url = "https://minecraft.wiki/w/Special:FilePath/" + URLEncoder.encode(prefix + name + ".png");
+                try {
+                    byte[] data = fetch(url, 2 * 1024 * 1024);
+                    if (data != null) {
+                        Bitmap bm = decode(data);
+                        if (bm != null) {
+                            saveCache(app, id, data);
+                            return bm;
+                        }
+                    }
+                } catch (Throwable ignored) { }
             }
-        } catch (Throwable ignored) { }
+        }
         return null;
     }
 
