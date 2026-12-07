@@ -388,9 +388,11 @@ public class RepoView extends FrameLayout {
                     swiping = moved = armed = false;
                     tapped = true;
                     owning = true;          // SwipeRow 独占本次手势
+                    // 点击另一行时，关闭之前滑开的行（同一时间只允许一行左滑）
+                    if (openRow != null && openRow != this) openRow.close();
                     handler.removeCallbacks(arm);
                     handler.postDelayed(arm, 420);
-                    return true;            // 拦截所有事件，长按/左滑/多选都在此处理
+                    return true;
                 default:
                     return owning;
             }
@@ -412,9 +414,10 @@ public class RepoView extends FrameLayout {
                         if (onDragMove != null) onDragMove.run(e.getRawY());
                         return true;
                     }
-                    // 长按已触发 + 竖直移动 → 拖拽排序
+                    // 长按已触发 + 竖直移动 → 拖拽排序（拖拽时禁用左滑，避免四个选项误出）
                     if (armed && Math.abs(dy) > slop) {
                         moved = true;
+                        swipeOn = false;
                         setClipChildren(false);
                         setClipToPadding(false);
                         card.animate().scaleX(1.02f).scaleY(1.02f).setDuration(90).start();
@@ -436,7 +439,7 @@ public class RepoView extends FrameLayout {
                     // 竖直移动但没长按 → 不拦截，让外层ScrollView滚动
                     if (Math.abs(dy) > slop && !armed) {
                         handler.removeCallbacks(arm);
-                        return false;        // 关键：返回false，允许外层列表滚动
+                        return false;
                     }
                     lastX = e.getRawX();
                     return false;
@@ -449,6 +452,7 @@ public class RepoView extends FrameLayout {
                         card.setElevation(0);
                         setClipChildren(true);
                         setClipToPadding(true);
+                        swipeOn = true; // 恢复左滑
                         if (onDragEnd != null) onDragEnd.run();
                         return true;
                     } else if (swiping) {
@@ -524,11 +528,13 @@ public class RepoView extends FrameLayout {
         LinearLayout body = Ui.column(c);
 
         if (editing) {
-            // 多选模式顶栏：左侧退出 / 中间计数 / 右侧删除
+            // 多选模式顶栏：左侧退出（简笔画×）/ 中间计数 / 右侧删除
             LinearLayout bar = Ui.row(c);
-            TextView exit = Ui.button(c, "完成", false, () -> {
+            TextView exit = Ui.button(c, "×", true, () -> {
                 editing = false; selected.clear(); showList();
             });
+            exit.setTextSize(20);
+            exit.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
             bar.addView(exit);
             TextView count = Ui.text(c, "已选 " + selected.size() + " 个", 13, Ui.SUB);
             count.setGravity(Gravity.CENTER);
@@ -547,12 +553,6 @@ public class RepoView extends FrameLayout {
         } else {
             LinearLayout bar = Ui.row(c);
             bar.addView(Ui.text(c, "指令仓库", 16, Ui.TEXT), Ui.weight());
-            TextView editBtn = Ui.button(c, "编辑", false, () -> {
-                editing = true; selected.clear(); showList();
-            });
-            editBtn.setTextSize(12);
-            editBtn.setPadding(Ui.dp(c, 12), Ui.dp(c, 5), Ui.dp(c, 12), Ui.dp(c, 5));
-            bar.addView(editBtn);
             body.addView(bar, Ui.margins(c, -1, -2, 0, 0, 0, 4));
         }
 

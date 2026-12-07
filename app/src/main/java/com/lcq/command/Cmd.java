@@ -732,6 +732,7 @@ public class Cmd {
         if (key.equals("m")) for (String m : new String[]{"survival=生存", "creative=创造", "adventure=冒险", "spectator=旁观"}) {
             String[] x = m.split("="); if (x[0].startsWith(val) || x[1].contains(val)) r.list.add(new Sug(x[1], x[0], x[0], false, vf));
         }
+        if (key.equals("hasitem")) search("item", val, vf, false, r);
         if (!val.isEmpty()) {
             r.list.add(0, new Sug("继续添加参数  ,", "当前值 " + val, ",", false, cur.start + s.length()));
             r.list.add(1, new Sug("结束参数  ]", "完成选择器", "]", true, cur.start + s.length()));

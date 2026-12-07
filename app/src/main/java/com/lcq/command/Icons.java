@@ -44,10 +44,6 @@ public class Icons {
     // ID 别名：dict.txt 里的连写 ID -> CHelper 映射里的下划线 ID（如 horsearmoriron -> iron_horse_armor）
     public static final Map<String, String> ID_ALIAS = new HashMap<>();
     static {
-        ID_ALIAS.put("horsearmoriron", "iron_horse_armor");
-        ID_ALIAS.put("horsearmordiamond", "diamond_horse_armor");
-        ID_ALIAS.put("horsearmorgold", "golden_horse_armor");
-        ID_ALIAS.put("horsearmorleather", "leather_horse_armor");
         // double_slab -> slab（CHelper 只有 slab 没有 double_slab）
         ID_ALIAS.put("black_concrete_double_slab", "black_concrete_slab");
         ID_ALIAS.put("black_wool_double_slab", "black_wool_slab");
