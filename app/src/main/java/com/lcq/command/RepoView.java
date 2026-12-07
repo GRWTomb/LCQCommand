@@ -1,10 +1,11 @@
 package com.lcq.command;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.text.InputType;
 import android.view.*;
 import android.view.animation.*;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.*;
 import java.util.*;
 
@@ -14,9 +15,13 @@ public class RepoView extends FrameLayout {
     private Runnable back;
     private static final String[] DEFAULT_TAGS = {"输入框", "命令方块"};
 
-    /** 当前处于左滑展开状态的卡片及操作条宽度，用于点击其他处收起。 */
     private View expandedCard = null;
     private float expandedTx = 0f;
+
+    /** 当前处于拖拽排序状态的卡片索引 */
+    private int dragIndex = -1;
+    private float dragStartY = 0f;
+    private View dragView = null;
 
     public RepoView(Context context) {
         super(context);
@@ -32,6 +37,7 @@ public class RepoView extends FrameLayout {
 
     private void page(View v, Runnable onBack) {
         collapseExpanded();
+        cancelDrag();
         back = onBack;
         removeAllViews();
         if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
@@ -106,12 +112,10 @@ public class RepoView extends FrameLayout {
     private LinearLayout tagEditor(Context ctx, List<String> tags) {
         LinearLayout box = Ui.column(ctx);
         box.setPadding(0, Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8));
-
         LinearLayout chips = Ui.row(ctx);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         box.addView(chips);
         rebuildChips(chips, tags);
-
         LinearLayout custom = Ui.row(ctx);
         EditText et = new EditText(ctx);
         et.setHint("输入标签内容（不填则不加）");
@@ -160,6 +164,11 @@ public class RepoView extends FrameLayout {
         }
     }
 
+    private String displayName(String name) {
+        String alias = Icons.ID_ALIAS.get(name);
+        return alias != null ? alias : name;
+    }
+
     private void collapseExpanded() {
         if (expandedCard != null) {
             expandedCard.animate().translationX(expandedTx).setDuration(150).start();
@@ -168,71 +177,108 @@ public class RepoView extends FrameLayout {
         }
     }
 
+    private void cancelDrag() {
+        dragIndex = -1;
+        dragView = null;
+    }
+
     /** 左滑栏目项：底层操作条 + 上层内容卡片，向左滑露出操作。 */
-    private View makeGroupItem(Share.Group g) {
-        int opW = Ui.dp(c, 150);
+    private View makeGroupItem(final Share.Group g, final int index) {
+        final int opW = Ui.dp(c, 160);
+        final int cardH = Ui.dp(c, 100);
 
         FrameLayout wrap = new FrameLayout(c);
+        wrap.setClipChildren(false);
+        wrap.setLayoutParams(new LayoutParams(-1, cardH + Ui.dp(c, 16)));
 
-        // 底层操作条（向右偏移 opW，初始隐藏在卡片右侧）
+        // 底层操作条（右侧，初始被卡片遮住）
         LinearLayout ops = new LinearLayout(c);
         ops.setOrientation(LinearLayout.HORIZONTAL);
         ops.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         ops.setBackground(Ui.round(c, 0xFFFFFFFF, 14));
-        ops.setLayoutParams(new FrameLayout.LayoutParams(opW, -1, Gravity.END));
-        ops.setTranslationX(opW);
+        FrameLayout.LayoutParams opsLp = new FrameLayout.LayoutParams(opW, cardH, Gravity.END);
+        opsLp.setMargins(0, Ui.dp(c, 8), 0, Ui.dp(c, 8));
+        ops.setLayoutParams(opsLp);
+        ops.setTranslationX(opW); // 初始在卡片右侧，被卡片遮住
+
+        // 各操作按钮宽度相等
+        final int btnW = opW / 4;
 
         TextView pin = new TextView(c);
         pin.setText(g.pinned ? "取消置顶" : "置顶");
-        pin.setTextSize(13); pin.setTextColor(Ui.TEXT);
+        pin.setTextSize(12); pin.setTextColor(Ui.TEXT);
         pin.setGravity(Gravity.CENTER);
-        pin.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        pin.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
         pin.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
         Ui.press(pin, () -> {
             collapseExpanded();
             g.pinned = !g.pinned;
             commit();
             showList();
-            Ui.toast(c, g.pinned ? "已置顶" + g.name : "已取消置顶" + g.name);
         });
+        pin.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
 
-        TextView editItem = new TextView(c);
-        editItem.setText("编辑");
-        editItem.setTextSize(13); editItem.setTextColor(Ui.TEXT);
-        editItem.setGravity(Gravity.CENTER);
-        editItem.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
-        editItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
-        Ui.press(editItem, () -> {
+        TextView moveUp = new TextView(c);
+        moveUp.setText("↑");
+        moveUp.setTextSize(16); moveUp.setTextColor(Ui.TEXT);
+        moveUp.setGravity(Gravity.CENTER);
+        moveUp.setPadding(0, 0, 0, 0);
+        moveUp.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
+        Ui.press(moveUp, () -> {
             collapseExpanded();
-            RepoView.this.edit(g);
+            if (index > 0) {
+                Collections.swap(groups, index, index - 1);
+                commit();
+                showList();
+            }
         });
+        moveUp.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
+
+        TextView moveDown = new TextView(c);
+        moveDown.setText("↓");
+        moveDown.setTextSize(16); moveDown.setTextColor(Ui.TEXT);
+        moveDown.setGravity(Gravity.CENTER);
+        moveDown.setPadding(0, 0, 0, 0);
+        moveDown.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
+        Ui.press(moveDown, () -> {
+            collapseExpanded();
+            if (index < groups.size() - 1) {
+                Collections.swap(groups, index, index + 1);
+                commit();
+                showList();
+            }
+        });
+        moveDown.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
 
         TextView shareItem = new TextView(c);
         shareItem.setText("分享");
         shareItem.setTextSize(13); shareItem.setTextColor(0xFF00ACC1);
         shareItem.setGravity(Gravity.CENTER);
-        shareItem.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        shareItem.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
         shareItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
         Ui.press(shareItem, () -> {
             collapseExpanded();
             Ui.copy(c, Share.encode(g), g.name + " 分享码已复制，发给朋友即可添加");
         });
+        shareItem.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
 
         TextView deleteItem = new TextView(c);
         deleteItem.setText("删除");
         deleteItem.setTextSize(13); deleteItem.setTextColor(Ui.DANGER);
         deleteItem.setGravity(Gravity.CENTER);
-        deleteItem.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        deleteItem.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
         deleteItem.setBackground(Ui.round(c, 0xFFF7F8FA, 10));
         Ui.press(deleteItem, () -> {
             collapseExpanded();
             confirmDelete(g);
         });
+        deleteItem.setLayoutParams(new LinearLayout.LayoutParams(btnW, -1));
 
-        ops.addView(pin, new LinearLayout.LayoutParams(0, -1, 1f));
-        ops.addView(editItem, new LinearLayout.LayoutParams(0, -1, 1f));
-        ops.addView(shareItem, new LinearLayout.LayoutParams(0, -1, 1f));
-        ops.addView(deleteItem, new LinearLayout.LayoutParams(0, -1, 1f));
+        ops.addView(pin);
+        ops.addView(moveUp);
+        ops.addView(moveDown);
+        ops.addView(shareItem);
+        ops.addView(deleteItem);
         wrap.addView(ops);
 
         // 上层内容卡片
@@ -247,12 +293,16 @@ public class RepoView extends FrameLayout {
         }
 
         LinearLayout top = Ui.row(c);
-        TextView name = Ui.text(c, (g.pinned ? "📌 " : "") + g.name + "  ·  " + g.cmds.size() + " 条", 15, Ui.TEXT);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        // 图标占位（小正方形，固定大小）
+        ImageView icon = new ImageView(c);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        icon.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)));
+        top.addView(icon, Ui.margins(c, 0, 0, Ui.dp(c, 10), 0, 0, 0));
+        // 名称
+        TextView name = Ui.text(c, (g.pinned ? "📌 " : "") + displayName(g.name) + "  ·  " + g.cmds.size() + " 条", 15, Ui.TEXT);
         name.setSingleLine(false);
         top.addView(name, Ui.weight());
-        for (String tag : g.tags) {
-            top.addView(tagChip(tag, null), Ui.margins(c, -2, -2, 6, 0, 0, 0));
-        }
         card.addView(top);
         if (g.intro != null && !g.intro.isEmpty()) {
             TextView intro = Ui.text(c, g.intro, 12, Ui.SUB);
@@ -260,40 +310,92 @@ public class RepoView extends FrameLayout {
             card.addView(intro);
         }
 
-        card.setOnClickListener(v -> {
-            collapseExpanded();
-            showDetail(g);
-        });
+        // 标签（最多显示前 3 个）
+        if (!g.tags.isEmpty()) {
+            LinearLayout tagLine = Ui.row(c);
+            int showTags = Math.min(3, g.tags.size());
+            for (int ti = 0; ti < showTags; ti++) {
+                tagLine.addView(tagChip(g.tags.get(ti), null), Ui.margins(c, 0, Ui.dp(c, 6), 0, 0, 0, 0));
+            }
+            card.addView(tagLine, Ui.margins(c, 0, Ui.dp(c, 8), 0, 0, 0, 0));
+        }
 
-        // 左滑手势
+        card.setLayoutParams(new FrameLayout.LayoutParams(-1, cardH));
+        card.setTranslationX(0f);
+
         final float[] startX = {0};
         final float[] startY = {0};
-        final boolean[] moved = {false};
+        final boolean[] dragMode = {false};   // 已进入拖拽排序
+        final boolean[] hSlide = {false};     // 左滑中
+        final boolean[] vSlide = {false};     // 竖直滑动中（拖拽）
+        final Handler longPressHandler = new Handler(Looper.getMainLooper());
+        final Runnable longPressAction = new Runnable() {
+            public void run() {
+                dragMode[0] = true;
+                dragView = card;
+                card.setBackground(Ui.round(c, 0xFFE3F2FD, 14));
+                Ui.toast(c, "拖拽调整位置，松开完成");
+            }
+        };
         card.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     startX[0] = e.getRawX();
                     startY[0] = e.getRawY();
-                    moved[0] = false;
+                    dragMode[0] = false;
+                    hSlide[0] = false;
+                    vSlide[0] = false;
                     collapseExpanded();
+                    // 500ms 后判定长按拖拽
+                    longPressHandler.postDelayed(longPressAction, 500);
                     return false;
                 case MotionEvent.ACTION_MOVE:
-                    if (!moved[0]) {
-                        float dx = Math.abs(e.getRawX() - startX[0]);
-                        float dy = Math.abs(e.getRawY() - startY[0]);
-                        if (dx > Ui.dp(c, 12) && dx > dy * 1.5f) moved[0] = true;
+                    float dx = Math.abs(e.getRawX() - startX[0]);
+                    float dy = Math.abs(e.getRawY() - startY[0]);
+                    if (!dragMode[0] && !hSlide[0] && !vSlide[0]) {
+                        if (dx > Ui.dp(c, 12) && dx > dy * 1.5f) {
+                            hSlide[0] = true; // 水平左滑优先
+                        } else if (dy > Ui.dp(c, 12) && dy > dx * 1.5f) {
+                            vSlide[0] = true; // 竖直拖拽
+                        }
                     }
-                    if (moved[0]) {
-                        float dx = e.getRawX() - startX[0];
-                        if (dx < 0) {
-                            v.setTranslationX(Math.max(-opW, dx));
+                    if (dragMode[0] && dragView != null) {
+                        // 已长按，竖直拖拽卡片
+                        float ddy = e.getRawY() - startY[0];
+                        dragView.setTranslationY(ddy);
+                        return true;
+                    }
+                    if (hSlide[0]) {
+                        float hdx = e.getRawX() - startX[0];
+                        if (hdx < 0) {
+                            v.setTranslationX(Math.max(-opW, hdx));
                             return true;
                         }
                     }
                     return false;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    if (moved[0]) {
+                    longPressHandler.removeCallbacks(longPressAction);
+                    if (dragMode[0] && dragView != null) {
+                        // 结束拖拽，检查是否与相邻卡片交换位置
+                        float endY = dragView.getTranslationY();
+                        int newIndex = index;
+                        if (endY < -cardH / 2f && index > 0) newIndex = index - 1;
+                        else if (endY > cardH / 2f && index < groups.size() - 1) newIndex = index + 1;
+                        if (newIndex != index) {
+                            Share.Group moved = groups.remove(index);
+                            groups.add(newIndex, moved);
+                            commit();
+                        }
+                        dragView.animate().translationY(0).setDuration(150).start();
+                        dragView.setBackground(Ui.round(c, g.pinned ? 0xFFF1F6FF : 0xFFFFFFFF, 14));
+                        dragMode[0] = false;
+                        dragIndex = -1;
+                        dragView = null;
+                        showList();
+                        return true;
+                    }
+                    if (hSlide[0]) {
                         float endX = v.getTranslationX();
                         if (endX < -opW / 3f) {
                             v.animate().translationX(-opW).setDuration(150).start();
@@ -302,24 +404,27 @@ public class RepoView extends FrameLayout {
                         } else {
                             v.animate().translationX(0).setDuration(150).start();
                         }
-                        moved[0] = false;
+                        hSlide[0] = false;
                         return true;
+                    }
+                    // 无滑动，视为点击
+                    if (Math.abs(e.getRawX() - startX[0]) < Ui.dp(c, 10)
+                            && Math.abs(e.getRawY() - startY[0]) < Ui.dp(c, 10)) {
+                        collapseExpanded();
+                        showDetail(g);
                     }
                     return false;
             }
             return false;
         });
 
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2);
-        lp.rightMargin = opW;
-        card.setLayoutParams(lp);
         wrap.addView(card);
-
         return wrap;
     }
 
     private void showList() {
         collapseExpanded();
+        cancelDrag();
         FrameLayout root = new FrameLayout(c);
         LinearLayout body = Ui.column(c);
         body.addView(Ui.text(c, "指令仓库", 16, Ui.TEXT), Ui.margins(c, -1, -2, 4, 2, 0, 8));
@@ -327,19 +432,20 @@ public class RepoView extends FrameLayout {
         for (Share.Group g : groups) if (g.pinned) sorted.add(g);
         for (Share.Group g : groups) if (!g.pinned) sorted.add(g);
         if (sorted.isEmpty()) body.addView(Ui.text(c, "还没有栏目，点右下角 + 添加", 13, Ui.SUB));
-        int delay = 0;
-        for (final Share.Group g : sorted) {
-            View item = makeGroupItem(g);
-            body.addView(item, Ui.margins(c, -1, -2, 0, 0, 0, 8));
-            Ui.enter(item, Math.min(delay += 40, 320));
+        for (int i = 0; i < sorted.size(); i++) {
+            final Share.Group g = sorted.get(i);
+            // 找到 g 在原始 groups 中的索引
+            int index = groups.indexOf(g);
+            View item = makeGroupItem(g, index);
+            body.addView(item, Ui.margins(c, -1, -2, 0, 0, 0, 12));
         }
-        body.setPadding(0, 0, 0, Ui.dp(c, 70));
+        body.setPadding(0, 0, 0, Ui.dp(c, 90));
         root.addView(scroll(body), new LayoutParams(-1, -1));
         TextView plus = Ui.button(c, "+", true, this::showAdd);
         plus.setTextSize(24); plus.setPadding(0, 0, 0, Ui.dp(c, 3));
         plus.setBackground(Ui.round(c, Ui.ACCENT, 26));
-        LayoutParams p = new LayoutParams(Ui.dp(c, 52), Ui.dp(c, 52), Gravity.BOTTOM | Gravity.RIGHT);
-        p.setMargins(0, 0, Ui.dp(c, 6), Ui.dp(c, 6));
+        LayoutParams p = new LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56), Gravity.BOTTOM | Gravity.RIGHT);
+        p.setMargins(0, 0, Ui.dp(c, 8), Ui.dp(c, 8));
         root.addView(plus, p);
         page(root, null);
     }

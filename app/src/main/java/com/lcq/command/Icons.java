@@ -42,7 +42,7 @@ public class Icons {
     // 声音 URL 映射：soundId -> wiki 音频地址（严格优先）
     private static final Map<String, String> SOUND_URL = new HashMap<>();
     // ID 别名：dict.txt 里的连写 ID -> CHelper 映射里的下划线 ID（如 horsearmoriron -> iron_horse_armor）
-    private static final Map<String, String> ID_ALIAS = new HashMap<>();
+    public static final Map<String, String> ID_ALIAS = new HashMap<>();
     static {
         ID_ALIAS.put("horsearmoriron", "iron_horse_armor");
         ID_ALIAS.put("horsearmordiamond", "diamond_horse_armor");
