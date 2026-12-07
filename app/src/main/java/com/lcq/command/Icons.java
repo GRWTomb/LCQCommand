@@ -188,6 +188,7 @@ public class Icons {
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
             Bitmap b = BitmapFactory.decodeStream(is, null, o);
             try { is.close(); } catch (Exception ignored) {}
+            if (b != null && (b.getWidth() < 8 || b.getHeight() < 8)) return null; // 8px 以下视为坏图
             return b;
         } catch (Exception e) {
             return null;
@@ -236,7 +237,9 @@ public class Icons {
         if (data == null || data.length == 0) return null;
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        Bitmap bm = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        if (bm != null && (bm.getWidth() < 8 || bm.getHeight() < 8)) return null; // 8px 以下视为坏图
+        return bm;
     }
 
     private static void saveCache(Context app, String id, byte[] data) {
