@@ -676,7 +676,6 @@ public class Cmd {
         if (lastEq < 0) {
             r.hint = "填写 " + key + " 的子参数（写完全部子参数后输入 } 结束）";
             for (String[] sub : subs) {
-                if (used.contains(sub[0])) continue;
                 if (lastPart.isEmpty() || sub[0].startsWith(lastPart))
                     r.list.add(new Sug(sub[0] + "=", key + " 子参数：" + sub[1], sub[0] + "=", false, segFrom));
             }

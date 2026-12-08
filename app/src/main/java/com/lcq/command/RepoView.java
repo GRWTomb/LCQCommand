@@ -91,12 +91,13 @@ public class RepoView extends FrameLayout {
         dy = Math.max(minT, Math.min(maxT, dy));
         dragRow.card().setTranslationY(dy);
 
-        float center = slotTop[dragFrom] + dy + slotH[dragFrom] / 2f;
+        // 用被拖卡片的上/下边缘判断：拖到最顶/最底时一定能命中首/尾位置（行高不同也一样）
+        float topEdge = slotTop[dragFrom] + dy, bottomEdge = topEdge + slotH[dragFrom];
         int to = dragFrom;
         for (int j = dragFrom + 1; j <= segHi; j++)
-            if (center > slotTop[j] + slotH[j] / 2f) to = j;
+            if (bottomEdge > slotTop[j] + slotH[j] / 2f) to = j;
         for (int j = dragFrom - 1; j >= segLo; j--)
-            if (center < slotTop[j] + slotH[j] / 2f) to = j;
+            if (topEdge < slotTop[j] + slotH[j] / 2f) to = j;
         if (to == dragTo) return;
         dragTo = to;
         for (int j = segLo; j <= segHi; j++) {
@@ -205,11 +206,50 @@ public class RepoView extends FrameLayout {
 
     private void page(View v, Runnable onBack) { page(v, onBack, true); }
 
+    // ---- 应用内提示（悬浮窗在后台时系统 Toast 会被拦截，所以自己画） ----
+    private TextView tipView;
+    private final Runnable tipHide = () -> {
+        if (tipView != null) {
+            final TextView t = tipView;
+            tipView = null;
+            t.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+                if (t.getParent() == RepoView.this) removeView(t);
+            }).start();
+        }
+    };
+
+    private void notice(String msg) {
+        removeCallbacks(tipHide);
+        if (tipView != null && tipView.getParent() == this) removeView(tipView);
+        TextView t = Ui.text(c, msg, 13, 0xFFFFFFFF);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(c, 16), Ui.dp(c, 9), Ui.dp(c, 16), Ui.dp(c, 9));
+        t.setBackground(Ui.round(c, 0xE6303A4F, 18));
+        t.setElevation(Ui.dp(c, 12));
+        tipView = t;
+        addView(t, tipLp());
+        t.setAlpha(0f);
+        t.animate().alpha(1f).setDuration(150).start();
+        postDelayed(tipHide, 1800);
+    }
+
+    private LayoutParams tipLp() {
+        LayoutParams lp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.setMargins(Ui.dp(c, 16), 0, Ui.dp(c, 16), Ui.dp(c, 76));
+        return lp;
+    }
+
+    private void copyNotice(String text, String tip) {
+        Ui.copy(c, text, tip);
+        notice(tip);
+    }
+
     private void page(View v, Runnable onBack, boolean animate) {
         back = onBack;
         removeAllViews();
         if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
         addView(v, new LayoutParams(-1, -1));
+        if (tipView != null) addView(tipView, tipLp());   // 切页时提示不丢
         if (!animate) return;
         v.setAlpha(0f); v.setTranslationX(Ui.dp(c, 24));
         v.animate().alpha(1f).translationX(0).setDuration(220).start();
@@ -360,7 +400,7 @@ public class RepoView extends FrameLayout {
             Share.Group one = new Share.Group(g.name);
             one.pinned = g.pinned; one.intro = g.intro;
             one.tags.addAll(g.tags); one.cmds.addAll(g.cmds);
-            Ui.copy(c, Share.encode(one), "「" + g.name + "」分享码已复制");
+            copyNotice(Share.encode(one), "「" + g.name + "」分享码已复制");
         }), btnW);
         addOp(ops, opBtn("删除", Ui.DANGER, () -> {
             if (!wrap.isRevealed()) return;
@@ -843,7 +883,7 @@ public class RepoView extends FrameLayout {
     }
 
     private void deleteSelected() {
-        if (selected.isEmpty()) { Ui.toast(c, "请先选择要删除的栏目"); return; }
+        if (selected.isEmpty()) { notice("请先选择要删除的栏目"); return; }
         final List<Share.Group> targets = new ArrayList<>(selected);
         LinearLayout body = Ui.column(c);
         body.addView(Ui.text(c, "确定删除选中的 " + targets.size() + " 个栏目吗？删除后无法恢复。",
@@ -900,7 +940,7 @@ public class RepoView extends FrameLayout {
             }
             card.addView(head);
             card.addView(actions(
-                    small("复制", () -> Ui.copy(c, e.content == null ? "" : e.content, "已复制第 " + (at + 1) + " 条")),
+                    small("复制", () -> copyNotice(e.content == null ? "" : e.content, "已复制第 " + (at + 1) + " 条")),
                     small("编辑", () -> editOne(g, at))), Ui.margins(c, -1, -2, 0, 6, 0, 0));
             rows.addView(card, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         }
@@ -945,8 +985,8 @@ public class RepoView extends FrameLayout {
                 Ui.button(c, "粘贴", false, () -> ce.getText().insert(Math.max(0, ce.getSelectionEnd()), Ui.paste(c))),
                 Ui.button(c, "添加标签", false, () -> {
                     String s = et.getText().toString().trim();
-                    if (s.isEmpty()) { Ui.toast(c, "请先输入标签内容"); return; }
-                    if (e.tags.contains(s)) { Ui.toast(c, "该标签已存在"); return; }
+                    if (s.isEmpty()) { notice("请先输入标签内容"); return; }
+                    if (e.tags.contains(s)) { notice("该标签已存在"); return; }
                     e.tags.add(s);
                     et.setText("");
                     rebuildChips(chips, e.tags);
@@ -992,8 +1032,8 @@ public class RepoView extends FrameLayout {
         body.addView(gEt, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         TextView gAdd = Ui.button(c, "添加标签", false, () -> {
             String s = gEt.getText().toString().trim();
-            if (s.isEmpty()) { Ui.toast(c, "请先输入标签内容"); return; }
-            if (tagStore.contains(s)) { Ui.toast(c, "该标签已存在"); return; }
+            if (s.isEmpty()) { notice("请先输入标签内容"); return; }
+            if (tagStore.contains(s)) { notice("该标签已存在"); return; }
             tagStore.add(s);
             gEt.setText("");
             rebuildChips(gChips, tagStore);
@@ -1027,7 +1067,7 @@ public class RepoView extends FrameLayout {
                         cmds.add(s);
                         entries.add(e);
                     }
-                    if (cmds.isEmpty()) { Ui.toast(c, "请至少填写一条指令"); return; }
+                    if (cmds.isEmpty()) { notice("请至少填写一条指令"); return; }
                     askName(g, entries, value(intro), new ArrayList<>(tagStore), sv);
                 })), Ui.margins(c, -1, -2, 0, 6, 0, 0));
         page(root, this::showList);
@@ -1070,14 +1110,14 @@ public class RepoView extends FrameLayout {
         body.addView(Ui.text(c, "共 " + entries.size() + " 条指令", 12, Ui.SUB));
         body.addView(Ui.button(c, "保存到仓库", true, () -> {
             String n = value(name).trim();
-            if (n.isEmpty()) { Ui.toast(c, "请输入栏目名字"); return; }
+            if (n.isEmpty()) { notice("请输入栏目名字"); return; }
             Share.Group target = g;
             if (target == null) { target = new Share.Group(n); groups.add(target); }
             target.name = n;
             target.intro = intro.isEmpty() ? null : intro;
             target.tags.clear(); target.tags.addAll(gtags);
             target.cmds.clear(); target.cmds.addAll(entries);
-            commit(); Ui.toast(c, "已保存"); showList();
+            commit(); notice("已保存"); showList();
         }), Ui.margins(c, -1, -2, 0, 12, 0, 0));
         paged("栏目名字", body, toEditor);
     }
@@ -1093,8 +1133,8 @@ public class RepoView extends FrameLayout {
                 Ui.button(c, "从剪贴板粘贴", false, () -> code.setText(Ui.paste(c))),
                 Ui.button(c, "添加", true, () -> {
                     Share.Group g = Share.decode(code.getText().toString());
-                    if (g == null) { Ui.toast(c, "分享码无效或不完整"); return; }
-                    groups.add(g); commit(); Ui.toast(c, "已添加：" + g.name); showList();
+                    if (g == null) { notice("分享码无效或不完整"); return; }
+                    groups.add(g); commit(); notice("已添加：" + g.name); showList();
                 })));
         paged("添加栏目", body, this::showList);
     }
