@@ -14,6 +14,8 @@ public class RepoView extends FrameLayout {
     private final List<Share.Group> groups;
     private Runnable back;
     private static final String[] DEFAULT_TAGS = {"输入框", "命令方块"};
+    /** 多选勾选标记视图 ID */
+    private static final int MARK_VIEW_ID = android.view.View.generateViewId();
 
     private int opW = 0;
     /** 编辑（多选）模式 */
@@ -57,8 +59,8 @@ public class RepoView extends FrameLayout {
     }
 
     /**
-     * 手指移动：按行中心点判断落点，记录目标下标，并在列表中移动视图
-     * 产生"挤开"的预览效果，就像手机桌面拖拽图标一样。
+     * 手指移动：按行中心点判断落点，记录目标下标，不动列表视图
+     * （在触摸派发中直接 removeView/addView 容易导致崩溃，列表顺序在 endDrag 时再调整）。
      */
     private void moveDrag(float rawY) {
         if (dragGroup == null || listBox == null) return;
@@ -81,37 +83,20 @@ public class RepoView extends FrameLayout {
         Share.Group target = (Share.Group) listBox.getChildAt(best).getTag();
         if (target == null || target == dragGroup) return;
         if (target.pinned != dragGroup.pinned) return;   // 不跨置顶分组
-        int currentIndex = listBox.indexOfChild(dragRow);
-        if (best != currentIndex) {
-            // 在列表中移动视图，产生挤开效果
-            listBox.removeView(dragRow);
-            listBox.addView(dragRow, best);
-            dragTo = best;
-        }
+        int to = groups.indexOf(target);
+        if (to >= 0) dragTo = to;
     }
 
-    /** 松手：把栏目移动到目标位置并保持列表顺序，不刷新整个列表。 */
+    /** 松手：把栏目移动到目标位置并保持列表顺序，延后一帧重建列表。 */
     private void endDrag() {
-        if (dragGroup != null && listBox != null) {
-            // 基于 listBox 的当前顺序重建 groups，避免 showList() 导致的列表刷新
-            List<Share.Group> newGroups = new ArrayList<>();
-            for (int i = 0; i < listBox.getChildCount(); i++) {
-                View row = listBox.getChildAt(i);
-                if (row != null && row.getTag() instanceof Share.Group) {
-                    newGroups.add((Share.Group) row.getTag());
-                }
+        if (dragGroup != null && dragTo >= 0) {
+            int from = groups.indexOf(dragGroup);
+            if (from >= 0 && from != dragTo) {
+                groups.remove(from);
+                int to = Math.max(0, Math.min(dragTo, groups.size()));
+                groups.add(to, dragGroup);
+                commit();
             }
-            // 保持置顶项在前
-            List<Share.Group> pinned = new ArrayList<>();
-            List<Share.Group> unpinned = new ArrayList<>();
-            for (Share.Group g : newGroups) {
-                if (g.pinned) pinned.add(g);
-                else unpinned.add(g);
-            }
-            groups.clear();
-            groups.addAll(pinned);
-            groups.addAll(unpinned);
-            commit();
         }
         dragGroup = null;
         dragRow = null;
@@ -120,6 +105,8 @@ public class RepoView extends FrameLayout {
             listBox.setClipChildren(true);
             listBox.setClipToPadding(true);
         }
+        // 不能在触摸派发过程中重建列表，延后一帧执行
+        post(this::showList);
     }
 
 
@@ -331,10 +318,7 @@ public class RepoView extends FrameLayout {
                 },
                 () -> {
                     if (!editing) {
-                        editing = true;
-                        selected.clear();
-                        selected.add(g);
-                        showList();
+                        enterMultiSelect(g);
                     }
                 },
                 row -> beginDrag(g, row),
@@ -343,6 +327,7 @@ public class RepoView extends FrameLayout {
 
         if (editing) {
             CheckMark mark = new CheckMark(c, selected.contains(g));
+            mark.setId(MARK_VIEW_ID);
             FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22),
                     Gravity.LEFT | Gravity.CENTER_VERTICAL);
             mlp.setMargins(Ui.dp(c, 6), 0, 0, 0);
@@ -561,14 +546,46 @@ public class RepoView extends FrameLayout {
     private void toggleSelect(Share.Group g) {
         if (selected.contains(g)) selected.remove(g);
         else selected.add(g);
-        showList();
+        updateSelectionMarks();
+    }
+
+    /** 原位进入多选模式，不刷新整个页面。 */
+    private void enterMultiSelect(Share.Group g) {
+        editing = true;
+        selected.clear();
+        selected.add(g);
+        updateSelectionMarks();
+    }
+
+    /** 只更新勾选状态标记，不重建列表。 */
+    private void updateSelectionMarks() {
+        if (listBox == null) return;
+        for (int i = 0; i < listBox.getChildCount(); i++) {
+            View row = listBox.getChildAt(i);
+            if (!(row instanceof SwipeRow)) continue;
+            SwipeRow wrap = (SwipeRow) row;
+            Object tag = row.getTag();
+            if (!(tag instanceof Share.Group)) continue;
+            Share.Group gg = (Share.Group) tag;
+            View mark = wrap.findViewById(MARK_VIEW_ID);
+            if (mark == null) {
+                mark = new CheckMark(c, selected.contains(gg));
+                mark.setId(MARK_VIEW_ID);
+                FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22),
+                        Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                mlp.setMargins(Ui.dp(c, 6), 0, 0, 0);
+                wrap.addView(mark);
+            }
+            ((CheckMark) mark).setChecked(selected.contains(gg));
+        }
     }
 
     /** 编辑模式的勾选圆圈。 */
     private static class CheckMark extends View {
         private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final boolean on;
+        private boolean on;
         CheckMark(Context cx, boolean on) { super(cx); this.on = on; }
+        void setChecked(boolean on) { this.on = on; invalidate(); }
         @Override protected void onDraw(android.graphics.Canvas cv) {
             float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) - 2;
             p.setStyle(android.graphics.Paint.Style.FILL);

@@ -603,6 +603,18 @@ public class Cmd {
             // 已输入 {：按逗号分割，取最后一个片段作为当前正在编辑的子键
             String[] parts = inner.split(",");
             String lastPart = parts[parts.length - 1];
+
+            // 如果最后一段以 } 结尾，说明嵌套对象已结束，回到选择器参数界面
+            if (lastPart.endsWith("}")) {
+                r.hint = "选择选择器参数";
+                for (String[] k : KEYS) {
+                    String ins = k[0] + (k[0].equals("scores") || k[0].equals("has_property") ? "={" : "=");
+                    r.list.add(new Sug(k[0], k[1], ins, false, cur.start + seg));
+                }
+                r.list.add(new Sug("]", "结束选择器", "]", true, cur.start + s.length()));
+                return;
+            }
+
             int lastEq = lastPart.indexOf('=');
             if (lastEq < 0) {
                 // 当前正在输入子键名（没有 =）：提示所有可用子键
