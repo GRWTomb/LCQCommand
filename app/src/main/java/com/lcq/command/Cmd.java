@@ -593,7 +593,14 @@ public class Cmd {
             boolean braced = inner.startsWith("{");
             if (braced) inner = inner.substring(1);
 
-            // 按逗号分割，取最后一个片段作为当前正在编辑的子键
+            // 还没输入 {：只提示输入 {，强制先输入左花括号
+            if (!braced) {
+                r.hint = "输入 { 开始填写 " + key + " 子参数";
+                r.list.add(new Sug("{", "开始 " + key + " 对象", "{", false, vf));
+                return;
+            }
+
+            // 已输入 {：按逗号分割，取最后一个片段作为当前正在编辑的子键
             String[] parts = inner.split(",");
             String lastPart = parts[parts.length - 1];
             int lastEq = lastPart.indexOf('=');
@@ -603,7 +610,7 @@ public class Cmd {
                 String prefix = lastPart;
                 for (String[] sub : subs) {
                     if (prefix.isEmpty() || sub[0].startsWith(prefix)) {
-                        r.list.add(new Sug(sub[0] + "=", key + " 子参数：" + sub[1], sub[0] + "=", false, vf + (braced ? 1 : 0)));
+                        r.list.add(new Sug(sub[0] + "=", key + " 子参数：" + sub[1], sub[0] + "=", false, vf + 1));
                     }
                 }
                 r.list.add(new Sug("}", "结束 " + key + " 对象", "}", true, cur.start + s.length()));

@@ -53,11 +53,12 @@ public class RepoView extends FrameLayout {
         }
         // 拖拽期间强制关闭左滑，避免四个按钮弹出
         closeAllOpen();
+        if (row instanceof SwipeRow) ((SwipeRow) row).cancelSwipeImmediately();
     }
 
     /**
-     * 手指移动：按行中心点判断落点，记录目标下标，不动列表
-     * （列表一重建，正在拖的视图就被销毁，手势会断）。
+     * 手指移动：按行中心点判断落点，记录目标下标，并在列表中移动视图
+     * 产生"挤开"的预览效果，就像手机桌面拖拽图标一样。
      */
     private void moveDrag(float rawY) {
         if (dragGroup == null || listBox == null) return;
@@ -80,20 +81,37 @@ public class RepoView extends FrameLayout {
         Share.Group target = (Share.Group) listBox.getChildAt(best).getTag();
         if (target == null || target == dragGroup) return;
         if (target.pinned != dragGroup.pinned) return;   // 不跨置顶分组
-        int to = groups.indexOf(target);
-        if (to >= 0) dragTo = to;
+        int currentIndex = listBox.indexOfChild(dragRow);
+        if (best != currentIndex) {
+            // 在列表中移动视图，产生挤开效果
+            listBox.removeView(dragRow);
+            listBox.addView(dragRow, best);
+            dragTo = best;
+        }
     }
 
-    /** 松手：把栏目移动到目标位置并重建列表。 */
+    /** 松手：把栏目移动到目标位置并保持列表顺序，不刷新整个列表。 */
     private void endDrag() {
-        if (dragGroup != null && dragTo >= 0) {
-            int from = groups.indexOf(dragGroup);
-            if (from >= 0 && from != dragTo) {
-                groups.remove(from);
-                int to = Math.max(0, Math.min(dragTo, groups.size()));
-                groups.add(to, dragGroup);
-                commit();
+        if (dragGroup != null && listBox != null) {
+            // 基于 listBox 的当前顺序重建 groups，避免 showList() 导致的列表刷新
+            List<Share.Group> newGroups = new ArrayList<>();
+            for (int i = 0; i < listBox.getChildCount(); i++) {
+                View row = listBox.getChildAt(i);
+                if (row != null && row.getTag() instanceof Share.Group) {
+                    newGroups.add((Share.Group) row.getTag());
+                }
             }
+            // 保持置顶项在前
+            List<Share.Group> pinned = new ArrayList<>();
+            List<Share.Group> unpinned = new ArrayList<>();
+            for (Share.Group g : newGroups) {
+                if (g.pinned) pinned.add(g);
+                else unpinned.add(g);
+            }
+            groups.clear();
+            groups.addAll(pinned);
+            groups.addAll(unpinned);
+            commit();
         }
         dragGroup = null;
         dragRow = null;
@@ -102,8 +120,6 @@ public class RepoView extends FrameLayout {
             listBox.setClipChildren(true);
             listBox.setClipToPadding(true);
         }
-        // 不能在触摸派发过程中重建列表，延后一帧执行
-        post(this::showList);
     }
 
 
@@ -373,6 +389,9 @@ public class RepoView extends FrameLayout {
                 armed = true;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                // 长按触发：卡片稍微放大，表示已选中，便于用户感知
+                card.animate().scaleX(1.03f).scaleY(1.03f).setDuration(100).start();
+                card.setElevation(getResources().getDisplayMetrics().density * 6);
             }
         };
 
@@ -402,6 +421,13 @@ public class RepoView extends FrameLayout {
         void close() {
             if (card == null) return;
             card.animate().translationX(0).setDuration(140).start();
+            if (openRow == this) openRow = null;
+        }
+
+        /** 立即取消左滑（不带动画），拖拽开始时调用，避免四个按钮弹出。 */
+        void cancelSwipeImmediately() {
+            if (card == null) return;
+            card.setTranslationX(0);
             if (openRow == this) openRow = null;
         }
 
@@ -498,6 +524,9 @@ public class RepoView extends FrameLayout {
                         return true;
                     } else if (armed) {
                         armed = false;
+                        // 恢复卡片缩放，避免长按放大残留
+                        card.animate().scaleX(1f).scaleY(1f).setDuration(100).start();
+                        card.setElevation(0);
                         // 延后一帧：showList 会移除视图，不能在触摸派发里重建
                         if (onLongSelect != null) handler.post(onLongSelect);
                         return true;
@@ -730,7 +759,7 @@ public class RepoView extends FrameLayout {
         Share.Entry e = g.cmds.get(at);
         EditText ce = field(e.content == null ? "" : e.content, "指令");
         body.addView(ce, Ui.margins(c, -1, -2, 0, 10, 0, 10));
-        body.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "标签", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout chips = Ui.row(c);
         rebuildChips(chips, e.tags);
         body.addView(chips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
@@ -778,7 +807,7 @@ public class RepoView extends FrameLayout {
         intro.setMinLines(2);
         body.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         body.addView(intro, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        body.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "标签", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout gChips = Ui.row(c);
         if (g != null) rebuildChips(gChips, g.tags);
         body.addView(gChips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
