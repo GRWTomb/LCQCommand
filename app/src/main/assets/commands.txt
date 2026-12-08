@@ -235,3 +235,13 @@ change <NPC:sel> <场景:text> ?<玩家:sel>
 <服务器地址:text> ?<端口:int:19132>
 @@debug|调试命令
 <操作:enum:start=开始,stop=停止,function=函数>
+@@item|操作物品栏
+entity <目标:sel> <槽位:slot> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
+block <坐标:pos> slot.container <格子:int:0> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
+@@data|操作数据
+get entity <目标:sel> <路径:text>
+get block <坐标:pos> <路径:text>
+merge entity <目标:sel> <值:text>
+merge block <坐标:pos> <值:text>
+remove entity <目标:sel> <路径:text>
+remove block <坐标:pos> <路径:text>

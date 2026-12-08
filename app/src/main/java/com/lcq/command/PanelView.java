@@ -58,11 +58,15 @@ public class PanelView extends FrameLayout {
     }
 
     private void showRepo() {
+        RepoView.resetSwipe();
         if (repo == null) repo = new RepoView(getContext());
         swap(repo, "仓库", true);
     }
 
-    private void showLookup() { lookup.randomizeHint(); swap(lookup, "指令查询", false); }
+    private void showLookup() {
+        RepoView.resetSwipe();   // 切换页面时收起左滑
+        lookup.randomizeHint(); swap(lookup, "指令查询", false);
+    }
 
     /** 每次展开/隐藏悬浮窗时都刷新一次 Tips。 */
     void randomizeTips() { lookup.randomizeHint(); }

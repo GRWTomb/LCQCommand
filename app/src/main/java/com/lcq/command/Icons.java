@@ -41,7 +41,7 @@ public class Icons {
     private static final Map<String, String> MEDIA_URL = new HashMap<>();
     // 声音 URL 映射：soundId -> wiki 音频地址（严格优先）
     private static final Map<String, String> SOUND_URL = new HashMap<>();
-    // ID 别名：dict.txt 里的连写 ID -> CHelper 映射里的下划线 ID（如 horsearmoriron -> iron_horse_armor）
+    // ID 别名：个别条目的 ID 与 CHelper 映射不一致时在这里兜底（如双层台阶 -> 单层贴图）
     public static final Map<String, String> ID_ALIAS = new HashMap<>();
     static {
         // double_slab -> slab（CHelper 只有 slab 没有 double_slab）
@@ -192,7 +192,7 @@ public class Icons {
     }
 
     private static Bitmap load(Context app, String id) {
-        // 应用 ID 别名（如 horsearmoriron -> iron_horse_armor），让 CHelper 映射命中
+        // 应用 ID 别名（双层台阶等），让贴图映射命中
         String aliasId = ID_ALIAS.get(id);
 
         // 1. 先读内置图标（按 CHelper URL 下载的真实贴图）

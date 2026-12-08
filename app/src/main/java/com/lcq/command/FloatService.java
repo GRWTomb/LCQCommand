@@ -105,6 +105,7 @@ public class FloatService extends Service {
     private void closePanel() {
         if (!open) return;
         open = false;
+        RepoView.resetSwipe();   // 隐藏悬浮窗时把左滑状态复位
         wm.removeView(panel);
     }
 
