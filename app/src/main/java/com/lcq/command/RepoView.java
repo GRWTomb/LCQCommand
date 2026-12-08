@@ -14,8 +14,6 @@ public class RepoView extends FrameLayout {
     private final List<Share.Group> groups;
     private Runnable back;
     private static final String[] DEFAULT_TAGS = {"输入框", "命令方块"};
-    /** 多选勾选标记视图 ID */
-    private static final int MARK_VIEW_ID = android.view.View.generateViewId();
 
     private int opW = 0;
     /** 编辑（多选）模式 */
@@ -26,13 +24,19 @@ public class RepoView extends FrameLayout {
     /** 正在拖拽的栏目 */
     private Share.Group dragGroup = null;
     /** 正在被拖的那一行 */
-    private View dragRow = null;
+    private SwipeRow dragRow = null;
     /** 同时只允许一行滑开，跟 QQ 一样。 */
     private static SwipeRow openRow = null;
     /** 列表容器（所有条目都在里面，用来算命中位置） */
     private LinearLayout listBox = null;
-    /** 拖拽过程中算出的目标下标，松手时才真正移动 */
-    private int dragTo = -1;
+    private ScrollView listScroll = null;
+    /** 当前列表的显示顺序（置顶在前），与 listBox 的子视图一一对应 */
+    private List<Share.Group> display = new ArrayList<>();
+    /** 拖拽开始时每一行的“槽位”顶部 / 高度（含外边距），拖拽过程中不变 */
+    private float[] slotTop, slotH, curShift;
+    private int dragFrom = -1, dragTo = -1, segLo = 0, segHi = 0;
+    private float downRawY, lastRawY;
+    private int scrollAtStart;
 
     /** 关闭所有已滑开的行（点击空白处/悬浮窗隐藏时调用）。 */
     public void closeAllOpen() { resetSwipe(); }
@@ -44,69 +48,145 @@ public class RepoView extends FrameLayout {
         if (r != null) r.close();
     }
 
-    private void beginDrag(Share.Group g, View row) {
+    private void beginDrag(Share.Group g, SwipeRow row, float rawY) {
+        if (listBox == null || listScroll == null) return;
+        int n = listBox.getChildCount();
+        if (n != display.size()) return;
         dragGroup = g;
         dragRow = row;
-        dragTo = groups.indexOf(g);
-        // 拖拽期间放开裁剪，卡片可以盖到相邻行上
-        if (listBox != null) {
-            listBox.setClipChildren(false);
-            listBox.setClipToPadding(false);
+        dragFrom = dragTo = display.indexOf(g);
+        downRawY = lastRawY = rawY;
+        scrollAtStart = listScroll.getScrollY();
+        slotTop = new float[n]; slotH = new float[n]; curShift = new float[n];
+        for (int i = 0; i < n; i++) {
+            View v = listBox.getChildAt(i);
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+            slotTop[i] = v.getTop() - lp.topMargin;
+            slotH[i] = v.getHeight() + lp.topMargin + lp.bottomMargin;
         }
-        // 拖拽期间强制关闭左滑，避免四个按钮弹出
+        // 置顶和非置顶不互相穿插：只在同一分组内排序
+        segLo = segHi = dragFrom;
+        while (segLo > 0 && display.get(segLo - 1).pinned == g.pinned) segLo--;
+        while (segHi < n - 1 && display.get(segHi + 1).pinned == g.pinned) segHi++;
+        // 拖拽期间放开裁剪，卡片可以盖到相邻行上；强制收起左滑，四个按钮不会出现
+        listBox.setClipChildren(false);
+        listBox.setClipToPadding(false);
         closeAllOpen();
-        if (row instanceof SwipeRow) ((SwipeRow) row).cancelSwipeImmediately();
+        removeCallbacks(autoScroll);
+        postOnAnimation(autoScroll);
     }
+
+    /** 手指移动：被拖的卡片跟手，其他栏目实时“挤开”让位。 */
+    private void moveDrag(float rawY) {
+        if (dragGroup == null) return;
+        lastRawY = rawY;
+        updateDrag();
+    }
+
+    private void updateDrag() {
+        if (dragGroup == null || dragRow == null) return;
+        float dy = lastRawY - downRawY + (listScroll.getScrollY() - scrollAtStart);
+        float minT = slotTop[segLo] - slotTop[dragFrom];
+        float maxT = slotTop[segHi] + slotH[segHi] - slotH[dragFrom] - slotTop[dragFrom];
+        dy = Math.max(minT, Math.min(maxT, dy));
+        dragRow.card().setTranslationY(dy);
+
+        float center = slotTop[dragFrom] + dy + slotH[dragFrom] / 2f;
+        int to = dragFrom;
+        for (int j = dragFrom + 1; j <= segHi; j++)
+            if (center > slotTop[j] + slotH[j] / 2f) to = j;
+        for (int j = dragFrom - 1; j >= segLo; j--)
+            if (center < slotTop[j] + slotH[j] / 2f) to = j;
+        if (to == dragTo) return;
+        dragTo = to;
+        for (int j = segLo; j <= segHi; j++) {
+            if (j == dragFrom) continue;
+            float shift = 0;
+            if (dragFrom < dragTo && j > dragFrom && j <= dragTo) shift = -slotH[dragFrom];
+            else if (dragFrom > dragTo && j >= dragTo && j < dragFrom) shift = slotH[dragFrom];
+            if (shift != curShift[j]) {
+                curShift[j] = shift;
+                listBox.getChildAt(j).animate().translationY(shift).setDuration(160)
+                        .setInterpolator(new DecelerateInterpolator()).start();
+            }
+        }
+    }
+
+    /** 靠近列表上下边缘时自动滚动，方便拖到很远的位置。 */
+    private final Runnable autoScroll = new Runnable() {
+        @Override public void run() {
+            if (dragGroup == null || listScroll == null) return;
+            int[] loc = new int[2];
+            listScroll.getLocationOnScreen(loc);
+            float top = loc[1], bottom = top + listScroll.getHeight();
+            float edge = Ui.dp(c, 60), max = Ui.dp(c, 9);
+            float v = 0;
+            if (lastRawY < top + edge) v = -max * Math.min(1f, (top + edge - lastRawY) / edge);
+            else if (lastRawY > bottom - edge) v = max * Math.min(1f, (lastRawY - (bottom - edge)) / edge);
+            if (v != 0) {
+                int before = listScroll.getScrollY();
+                listScroll.scrollBy(0, Math.round(v));
+                if (listScroll.getScrollY() != before) updateDrag();
+            }
+            postOnAnimation(this);
+        }
+    };
 
     /**
-     * 手指移动：按行中心点判断落点，记录目标下标，不动列表视图
-     * （在触摸派发中直接 removeView/addView 容易导致崩溃，列表顺序在 endDrag 时再调整）。
+     * 松手：被拖的卡片直接吸附到最终槽位（其他行此时已经就位），
+     * 吸附结束后在同一帧里把数据和视图顺序一起换好、清掉所有位移 —— 画面上没有任何跳变/刷新。
      */
-    private void moveDrag(float rawY) {
-        if (dragGroup == null || listBox == null) return;
-        int best = -1;
-        float bestDist = Float.MAX_VALUE;
-        for (int i = 0; i < listBox.getChildCount(); i++) {
-            View row = listBox.getChildAt(i);
-            if (row == null || row == dragRow) continue;
-            if (!(row.getTag() instanceof Share.Group)) continue;
-            int[] loc = new int[2];
-            row.getLocationOnScreen(loc);
-            float center = loc[1] + row.getHeight() / 2f;
-            float d = Math.abs(rawY - center);
-            if (d < bestDist) {
-                bestDist = d;
-                best = i;
-            }
-        }
-        if (best < 0) return;
-        Share.Group target = (Share.Group) listBox.getChildAt(best).getTag();
-        if (target == null || target == dragGroup) return;
-        if (target.pinned != dragGroup.pinned) return;   // 不跨置顶分组
-        int to = groups.indexOf(target);
-        if (to >= 0) dragTo = to;
+    private void endDrag() {
+        if (dragGroup == null || dragRow == null) return;
+        removeCallbacks(autoScroll);
+        final SwipeRow row = dragRow;
+        final int from = dragFrom, to = dragTo;
+        float off = 0;
+        if (to > from) for (int j = from + 1; j <= to; j++) off += slotH[j];
+        else if (to < from) for (int j = to; j < from; j++) off -= slotH[j];
+        final boolean[] done = {false};
+        final Runnable finish = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            finishDrag(row, from, to);
+        };
+        row.card().animate().translationY(off).scaleX(1f).scaleY(1f).setDuration(100)
+                .withEndAction(finish).start();
+        postDelayed(finish, 220);   // 保险：动画被打断时也要落地
     }
 
-    /** 松手：把栏目移动到目标位置并保持列表顺序，延后一帧重建列表。 */
-    private void endDrag() {
-        if (dragGroup != null && dragTo >= 0) {
-            int from = groups.indexOf(dragGroup);
-            if (from >= 0 && from != dragTo) {
-                groups.remove(from);
-                int to = Math.max(0, Math.min(dragTo, groups.size()));
-                groups.add(to, dragGroup);
-                commit();
-            }
-        }
+    private void finishDrag(SwipeRow row, int from, int to) {
+        Share.Group g = dragGroup;
         dragGroup = null;
         dragRow = null;
-        dragTo = -1;
-        if (listBox != null) {
-            listBox.setClipChildren(true);
-            listBox.setClipToPadding(true);
+        if (listBox == null || g == null) return;
+        if (from != to && from >= 0 && to >= 0 && from < display.size() && to < display.size()) {
+            List<Share.Group> d = new ArrayList<>(display);
+            d.remove(from);
+            d.add(to, g);
+            // 只重排同一分组的成员，其余栏目在 groups 里的位置不动
+            List<Integer> slots = new ArrayList<>();
+            for (int i = 0; i < groups.size(); i++) if (groups.get(i).pinned == g.pinned) slots.add(i);
+            List<Share.Group> seg = new ArrayList<>();
+            for (Share.Group x : d) if (x.pinned == g.pinned) seg.add(x);
+            if (slots.size() == seg.size())
+                for (int i = 0; i < slots.size(); i++) groups.set(slots.get(i), seg.get(i));
+            display = d;
+            commit();
         }
-        // 不能在触摸派发过程中重建列表，延后一帧执行
-        post(this::showList);
+        // 同一帧：清位移 + 调整视图顺序，布局结果与吸附位置完全一致
+        for (int i = 0; i < listBox.getChildCount(); i++) {
+            View v = listBox.getChildAt(i);
+            v.animate().cancel();
+            v.setTranslationY(0);
+        }
+        row.resetAfterDrag();
+        if (from != to && listBox.indexOfChild(row) == from) {
+            listBox.removeViewAt(from);
+            listBox.addView(row, to);
+        }
+        listBox.setClipChildren(false);
+        dragFrom = dragTo = -1;
     }
 
 
@@ -123,11 +203,14 @@ public class RepoView extends FrameLayout {
         back.run(); return true;
     }
 
-    private void page(View v, Runnable onBack) {
+    private void page(View v, Runnable onBack) { page(v, onBack, true); }
+
+    private void page(View v, Runnable onBack, boolean animate) {
         back = onBack;
         removeAllViews();
         if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
         addView(v, new LayoutParams(-1, -1));
+        if (!animate) return;
         v.setAlpha(0f); v.setTranslationX(Ui.dp(c, 24));
         v.animate().alpha(1f).translationX(0).setDuration(220).start();
     }
@@ -145,6 +228,25 @@ public class RepoView extends FrameLayout {
 
     private ScrollView scroll(View v) {
         ScrollView s = new ScrollView(c) {
+            private float x0, y0;
+            private boolean horizontal;
+            private final int touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
+            /** 横向为主的手势（左滑）不让 ScrollView 拦截，否则带一点竖向抖动就会让左滑没反应。 */
+            @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        x0 = e.getX(); y0 = e.getY(); horizontal = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!horizontal) {
+                            float dx = Math.abs(e.getX() - x0), dy = Math.abs(e.getY() - y0);
+                            if (dx > touchSlop / 2f && dx > dy) horizontal = true;
+                        }
+                        if (horizontal) return false;
+                        break;
+                }
+                return super.onInterceptTouchEvent(e);
+            }
             @Override public boolean onTouchEvent(MotionEvent e) {
                 // 只有点到空白处（没被任何行/按钮消费）才收起左滑
                 if (e.getActionMasked() == MotionEvent.ACTION_UP) closeAllOpen();
@@ -152,6 +254,7 @@ public class RepoView extends FrameLayout {
             }
         };
         s.setClipChildren(false);
+        s.setClipToPadding(false);
         s.addView(v);
         return s;
     }
@@ -242,24 +345,25 @@ public class RepoView extends FrameLayout {
         int btnW = opW / 4;
         ops.setLayoutParams(new FrameLayout.LayoutParams(opW, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END));
         ops.setTranslationX(0);
+        ops.setVisibility(View.INVISIBLE);   // 只有左滑时才显示四个按钮
 
         addOp(ops, opBtn(g.pinned ? "取消" : "置顶", Ui.TEXT, () -> {
-            if (!wrap.isOpen()) return;          // 没滑开就不响应，防止卡片边缘误触
-            g.pinned = !g.pinned; commit(); showList();
+            if (!wrap.isRevealed()) return;      // 没露出就不响应，防止误触
+            g.pinned = !g.pinned; commit(); showList(false);
         }), btnW);
         addOp(ops, opBtn("编辑", Ui.ACCENT, () -> {
-            if (!wrap.isOpen()) return;
+            if (!wrap.isRevealed()) return;
             edit(g);
         }), btnW);
         addOp(ops, opBtn("分享", 0xFF00ACC1, () -> {
-            if (!wrap.isOpen()) return;
+            if (!wrap.isRevealed()) return;
             Share.Group one = new Share.Group(g.name);
             one.pinned = g.pinned; one.intro = g.intro;
             one.tags.addAll(g.tags); one.cmds.addAll(g.cmds);
-            Ui.copy(c, Share.encode(one), "「" + g.name + "」分享码已复制，发给朋友即可添加");
+            Ui.copy(c, Share.encode(one), "「" + g.name + "」分享码已复制");
         }), btnW);
         addOp(ops, opBtn("删除", Ui.DANGER, () -> {
-            if (!wrap.isOpen()) return;
+            if (!wrap.isRevealed()) return;
             confirmDelete(g);
         }), btnW);
         wrap.addView(ops);
@@ -308,9 +412,9 @@ public class RepoView extends FrameLayout {
             return false;
         });
         wrap.addView(card);
-        wrap.bind(card, opW);
+        wrap.bind(card, ops, opW);
 
-        // 轻点进详情 / 多选中勾选；长按松手进多选；长按拖动排序
+        // 轻点进详情 / 多选中勾选；长按不动一会进多选；长按后拖动排序
         wrap.setCallbacks(
                 () -> {
                     if (editing) toggleSelect(g);
@@ -318,16 +422,18 @@ public class RepoView extends FrameLayout {
                 },
                 () -> {
                     if (!editing) {
-                        enterMultiSelect(g);
+                        editing = true;
+                        selected.clear();
+                        selected.add(g);
+                        showList(false);
                     }
                 },
-                row -> beginDrag(g, row),
+                (row, y) -> beginDrag(g, row, y),
                 y -> moveDrag(y),
                 () -> endDrag());
 
         if (editing) {
             CheckMark mark = new CheckMark(c, selected.contains(g));
-            mark.setId(MARK_VIEW_ID);
             FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22),
                     Gravity.LEFT | Gravity.CENTER_VERTICAL);
             mlp.setMargins(Ui.dp(c, 6), 0, 0, 0);
@@ -343,51 +449,66 @@ public class RepoView extends FrameLayout {
         return wrap;
     }
 
-    /** 拖拽开始时回传自己，便于记录偏移。 */
-    private interface DragStart { void run(SwipeRow row); }
+    /** 拖拽开始时回传自己和手指屏幕 Y。 */
+    private interface DragStart { void run(SwipeRow row, float rawY); }
 
     /** 拖拽移动时回传手指屏幕 Y。 */
     private interface DragMove { void run(float y); }
 
     /**
      * 单行容器。
-     *  未滑开：DOWN 直接拦截，触摸全归本行，不给下层按钮误触机会。
-     *  已滑开：DOWN 不拦截，交给露出的按钮（点卡片区域则收起）。
-     *  长按松手 → 多选；长按后移动 → 拖拽排序；横滑 → 露出按钮。
+     *  DOWN 一律由本行接管；横向位移一超过很小的阈值就立刻跟手左滑（不等待、不被 ScrollView 抢走）。
+     *  长按 → 卡片放大（表示选中，可拖动）；放大后手指不动一会 → 直接进入多选（不用松手）；
+     *  放大后手指移动 → 拖拽排序（其他栏目实时挤开）。
+     *  四个操作按钮只在左滑时可见：静止、拖拽、多选时一律隐藏。
      */
     private static class SwipeRow extends FrameLayout {
         private View card;
-        private View opsBar;
+        private View ops;
         private int limit;
         private float downX, downY, lastX;
-        private boolean swiping, armed, moved, tapped;
+        private boolean swiping, armed, moved, tapped, selectFired;
         private boolean swipeOn = true;
-        private int slop;
+        private final int slop, swipeSlop;
+        private VelocityTracker vt;
 
         private Runnable onTap, onLongSelect, onDragEnd;
         private DragStart onDragStart;
         private DragMove onDragMove;
         private final Handler handler = new Handler(Looper.getMainLooper());
+
+        /** 长按成立：卡片放大，提示“已选中”。 */
         private final Runnable arm = new Runnable() {
             public void run() {
                 if (swiping || moved || card == null) return;
                 armed = true;
+                selectFired = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                // 长按触发：卡片稍微放大，表示已选中，便于用户感知
-                card.animate().scaleX(1.03f).scaleY(1.03f).setDuration(100).start();
-                card.setElevation(getResources().getDisplayMetrics().density * 6);
+                pop(true);
+                handler.postDelayed(select, 450);
+            }
+        };
+        /** 放大后手指仍然没动：直接进多选，不必松手。 */
+        private final Runnable select = new Runnable() {
+            public void run() {
+                if (!armed || moved || swiping) return;
+                selectFired = true;
+                if (onLongSelect != null) onLongSelect.run();
             }
         };
 
         SwipeRow(Context cx) {
             super(cx);
             slop = ViewConfiguration.get(cx).getScaledTouchSlop();
+            swipeSlop = Math.max(Ui.dp(cx, 3), slop / 2);
             setClipChildren(true);
             setClipToPadding(true);
         }
 
-        void bind(View card, int limit) { this.card = card; this.limit = limit; }
+        void bind(View card, View ops, int limit) { this.card = card; this.ops = ops; this.limit = limit; }
+
+        View card() { return card; }
 
         void setCallbacks(Runnable onTap, Runnable onLongSelect,
                           DragStart onDragStart, DragMove onDragMove, Runnable onDragEnd) {
@@ -398,21 +519,50 @@ public class RepoView extends FrameLayout {
             this.onDragEnd = onDragEnd;
         }
 
-        /** 多选模式下关掉左滑，只保留拖拽排序。 */
+        /** 多选模式下关掉左滑，只保留点击勾选和拖拽排序。 */
         void setSwipeEnabled(boolean on) { this.swipeOn = on; }
 
         boolean isOpen() { return card != null && card.getTranslationX() <= -limit * 0.4f; }
 
-        void close() {
-            if (card == null) return;
-            card.animate().translationX(0).setDuration(140).start();
-            if (openRow == this) openRow = null;
+        /** 按钮已经露出足够多，可以点。 */
+        boolean isRevealed() { return card != null && card.getTranslationX() <= -limit * 0.2f; }
+
+        private void showOps(boolean show) {
+            if (ops != null) ops.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
         }
 
-        /** 立即取消左滑（不带动画），拖拽开始时调用，避免四个按钮弹出。 */
-        void cancelSwipeImmediately() {
+        /** 放大/还原。放大时盖住相邻行并允许超出自身边界。 */
+        private void pop(boolean up) {
             if (card == null) return;
-            card.setTranslationX(0);
+            float d = getResources().getDisplayMetrics().density;
+            card.animate().scaleX(up ? 1.05f : 1f).scaleY(up ? 1.05f : 1f).setDuration(120).start();
+            card.setElevation(up ? d * 10 : 0);
+            setTranslationZ(up ? d * 6 : 0);
+            setClipChildren(!up);
+            setClipToPadding(!up);
+        }
+
+        /** 拖拽结束后由外部在同一帧里调用：一切回到静止状态。 */
+        void resetAfterDrag() {
+            if (card != null) {
+                card.animate().cancel();
+                card.setTranslationX(0);
+                card.setTranslationY(0);
+                card.setScaleX(1f);
+                card.setScaleY(1f);
+                card.setElevation(0);
+            }
+            showOps(false);
+            setTranslationZ(0);
+            setClipChildren(true);
+            setClipToPadding(true);
+        }
+
+        void close() {
+            if (card == null) return;
+            card.animate().translationX(0).setDuration(140).withEndAction(() -> {
+                if (card.getTranslationX() >= 0) showOps(false);
+            }).start();
             if (openRow == this) openRow = null;
         }
 
@@ -424,7 +574,6 @@ public class RepoView extends FrameLayout {
 
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             // 不夺权：让「已滑开时露出的四个按钮」或卡片自己先拿到 DOWN。
-            // 只有真正的左滑/拖拽才在 onTouchEvent 里 requestDisallowIntercept 锁住父容器。
             if (card == null) return false;
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 // 点别的行时，先把上一个滑开的行收起（同时只允许一行）
@@ -433,94 +582,118 @@ public class RepoView extends FrameLayout {
             return false;
         }
 
+        private void recycle() {
+            if (vt != null) { vt.recycle(); vt = null; }
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (card == null) return false;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    card.animate().cancel();     // 上一次的回弹动画会盖掉手指位移，必须先停
+                    recycle();
+                    vt = VelocityTracker.obtain();
+                    vt.addMovement(e);
                     downX = lastX = e.getRawX();
                     downY = e.getRawY();
-                    swiping = moved = armed = false;
+                    swiping = moved = armed = selectFired = false;
                     tapped = true;
                     handler.removeCallbacks(arm);
-                    handler.postDelayed(arm, 420);
+                    handler.removeCallbacks(select);
+                    handler.postDelayed(arm, 380);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    if (vt != null) vt.addMovement(e);
                     float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
                     if (Math.abs(dx) > slop || Math.abs(dy) > slop) tapped = false;
 
                     if (moved) {
-                        card.setTranslationY(dy);
                         if (onDragMove != null) onDragMove.run(e.getRawY());
                         return true;
                     }
-                    // 长按已触发 + 移动 → 拖拽排序（拖拽时彻底关掉左滑，四个按钮不弹出）
-                    if (armed && (Math.abs(dy) > slop || Math.abs(dx) > slop)) {
-                        moved = true;
-                        swiping = false;
-                        handler.removeCallbacks(arm);
-                        card.setTranslationX(0);
-                        setClipChildren(false);
-                        setClipToPadding(false);
-                        card.animate().scaleX(1.02f).scaleY(1.02f).setDuration(90).start();
-                        card.setElevation(getResources().getDisplayMetrics().density * 8);
-                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                        if (onDragStart != null) onDragStart.run(this);
-                        card.setTranslationY(dy);
-                        if (onDragMove != null) onDragMove.run(e.getRawY());
-                        return true;
-                    }
-                    // 横滑 → 左滑（多选模式下禁用）
-                    if (swipeOn && !armed && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                        handler.removeCallbacks(arm);
-                        swiping = true;
-                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                        card.setTranslationX(Math.max(-limit, Math.min(0,
-                                card.getTranslationX() + (e.getRawX() - lastX))));
+                    if (swiping) {
+                        float nx = Math.max(-limit, Math.min(0, card.getTranslationX() + (e.getRawX() - lastX)));
+                        card.setTranslationX(nx);
+                        showOps(nx < 0);
                         lastX = e.getRawX();
                         return true;
                     }
+                    // 长按已成立 + 移动 → 拖拽排序
+                    if (armed) {
+                        if (Math.abs(dy) > slop || Math.abs(dx) > slop) {
+                            moved = true;
+                            handler.removeCallbacks(select);
+                            card.animate().cancel();
+                            card.setTranslationX(0);
+                            showOps(false);
+                            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                            if (onDragStart != null) onDragStart.run(this, downY);
+                            if (onDragMove != null) onDragMove.run(e.getRawY());
+                        }
+                        return true;
+                    }
+                    // 横向为主 → 立刻左滑（阈值很小，响应即时）
+                    if (Math.abs(dx) > swipeSlop && Math.abs(dx) > Math.abs(dy)) {
+                        handler.removeCallbacks(arm);
+                        if (swipeOn) {
+                            swiping = true;
+                            card.animate().cancel();
+                            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                            float nx = Math.max(-limit, Math.min(0, card.getTranslationX() + (e.getRawX() - lastX)));
+                            card.setTranslationX(nx);
+                            showOps(nx < 0);
+                            lastX = e.getRawX();
+                        }
+                        return true;
+                    }
                     // 竖直移动但没长按 → 放手让外层 ScrollView 滚
-                    if (Math.abs(dy) > slop && !armed) {
+                    if (Math.abs(dy) > slop) {
                         handler.removeCallbacks(arm);
                         return false;
                     }
                     lastX = e.getRawX();
-                    return false;
+                    return true;
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
+                    boolean up = e.getActionMasked() == MotionEvent.ACTION_UP;
                     handler.removeCallbacks(arm);
+                    handler.removeCallbacks(select);
+                    float vx = 0;
+                    if (vt != null) { vt.addMovement(e); vt.computeCurrentVelocity(1000); vx = vt.getXVelocity(); }
+                    recycle();
                     if (moved) {
-                        // 先复位手势状态，再重建列表：避免重建过程中回调又进本分支
-                        moved = false;
-                        armed = false;
-                        swiping = false;
-                        card.animate().translationY(0).scaleX(1f).scaleY(1f).setDuration(160).start();
-                        card.setElevation(0);
-                        setClipChildren(true);
-                        setClipToPadding(true);
+                        // 先复位手势状态，再交给外部收尾（卡片吸附 + 同帧换位）
+                        moved = false; armed = false; swiping = false;
                         if (onDragEnd != null) onDragEnd.run();
                         return true;
                     } else if (swiping) {
+                        swiping = false;
                         boolean open = card.getTranslationX() < -limit / 2f;
-                        card.animate().translationX(open ? -limit : 0).setDuration(140).start();
+                        if (vx < -800) open = true;          // 快速左甩直接打开
+                        else if (vx > 800) open = false;     // 快速右甩直接收起
+                        if (!up) open = card.getTranslationX() < -limit / 2f;
+                        showOps(true);
+                        card.animate().translationX(open ? -limit : 0).setDuration(140).withEndAction(() -> {
+                            if (card.getTranslationX() >= 0) showOps(false);
+                        }).start();
                         if (open) claimOpen();
                         else if (openRow == this) openRow = null;
                         return true;
                     } else if (armed) {
                         armed = false;
-                        // 恢复卡片缩放，避免长按放大残留
-                        card.animate().scaleX(1f).scaleY(1f).setDuration(100).start();
-                        card.setElevation(0);
-                        // 延后一帧：showList 会移除视图，不能在触摸派发里重建
-                        if (onLongSelect != null) handler.post(onLongSelect);
+                        if (!selectFired) {
+                            pop(false);
+                            // 长按后没动、也没等到自动进多选就松手：照样进多选
+                            if (up && onLongSelect != null) handler.post(onLongSelect);
+                        }
                         return true;
-                    } else if (tapped && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    } else if (tapped && up) {
                         if (onTap != null) handler.post(onTap);
                         return true;
                     }
                     armed = moved = swiping = tapped = false;
-                    return false;
+                    return true;
                 }
             }
             return true;
@@ -546,46 +719,14 @@ public class RepoView extends FrameLayout {
     private void toggleSelect(Share.Group g) {
         if (selected.contains(g)) selected.remove(g);
         else selected.add(g);
-        updateSelectionMarks();
-    }
-
-    /** 原位进入多选模式，不刷新整个页面。 */
-    private void enterMultiSelect(Share.Group g) {
-        editing = true;
-        selected.clear();
-        selected.add(g);
-        updateSelectionMarks();
-    }
-
-    /** 只更新勾选状态标记，不重建列表。 */
-    private void updateSelectionMarks() {
-        if (listBox == null) return;
-        for (int i = 0; i < listBox.getChildCount(); i++) {
-            View row = listBox.getChildAt(i);
-            if (!(row instanceof SwipeRow)) continue;
-            SwipeRow wrap = (SwipeRow) row;
-            Object tag = row.getTag();
-            if (!(tag instanceof Share.Group)) continue;
-            Share.Group gg = (Share.Group) tag;
-            View mark = wrap.findViewById(MARK_VIEW_ID);
-            if (mark == null) {
-                mark = new CheckMark(c, selected.contains(gg));
-                mark.setId(MARK_VIEW_ID);
-                FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22),
-                        Gravity.LEFT | Gravity.CENTER_VERTICAL);
-                mlp.setMargins(Ui.dp(c, 6), 0, 0, 0);
-                wrap.addView(mark);
-            }
-            ((CheckMark) mark).setChecked(selected.contains(gg));
-        }
+        showList(false);
     }
 
     /** 编辑模式的勾选圆圈。 */
     private static class CheckMark extends View {
         private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private boolean on;
+        private final boolean on;
         CheckMark(Context cx, boolean on) { super(cx); this.on = on; }
-        void setChecked(boolean on) { this.on = on; invalidate(); }
         @Override protected void onDraw(android.graphics.Canvas cv) {
             float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) - 2;
             p.setStyle(android.graphics.Paint.Style.FILL);
@@ -607,7 +748,11 @@ public class RepoView extends FrameLayout {
         }
     }
 
-    private void showList() {
+    private void showList() { showList(true); }
+
+    /** animate=false：原地刷新（多选勾选、进出多选、置顶），不做淡入动画并保持滚动位置。 */
+    private void showList(boolean animate) {
+        final int keepY = (!animate && listScroll != null) ? listScroll.getScrollY() : 0;
         openRow = null;   // 列表重建后旧的滑开行已销毁
         FrameLayout root = new FrameLayout(c);
         // 点任意空白处 / 别的行 → 收起已滑开的行（返回 false 不影响子视图点击）
@@ -628,7 +773,7 @@ public class RepoView extends FrameLayout {
             // 多选模式顶栏：左侧退出（简笔画×）/ 中间计数 / 右侧删除
             LinearLayout bar = Ui.row(c);
             TextView exit = Ui.button(c, "×", true, () -> {
-                editing = false; selected.clear(); showList();
+                editing = false; selected.clear(); showList(false);
             });
             exit.setTextSize(20);
             exit.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
@@ -640,7 +785,7 @@ public class RepoView extends FrameLayout {
                     selected.size() == groups.size() ? "取消全选" : "全选", false, () -> {
                         if (selected.size() == groups.size()) selected.clear();
                         else { selected.clear(); selected.addAll(groups); }
-                        showList();
+                        showList(false);
                     });
             bar.addView(all, Ui.margins(c, -2, -2, 0, 0, 6, 0));
             TextView del = Ui.button(c, "删除", true, this::deleteSelected);
@@ -666,14 +811,19 @@ public class RepoView extends FrameLayout {
             listBox.addView(Ui.text(c, "还没有栏目，点右下角 + 添加", 13, Ui.SUB),
                     Ui.margins(c, -1, -2, 0, 20, 0, 0));
         }
+        display = sorted;
         for (Share.Group g : sorted) {
             View item = makeGroupItem(g, groups.indexOf(g));
             item.setTag(g);
-            listBox.addView(item);
+            listBox.addView(item, Ui.margins(c, -1, -2, 8, 1, 8, 1));
         }
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
         body.addView(listBox);
         body.setPadding(0, 0, 0, Ui.dp(c, editing ? 20 : 88));
-        root.addView(scroll(body), new LayoutParams(-1, -1));
+        final ScrollView sv = scroll(body);
+        listScroll = sv;
+        root.addView(sv, new LayoutParams(-1, -1));
 
         if (!editing) {
             TextView plus = Ui.button(c, "+", true, this::showAdd);
@@ -687,8 +837,9 @@ public class RepoView extends FrameLayout {
         page(root, editing ? () -> {
             editing = false;
             selected.clear();
-            showList();
-        } : null);
+            showList(false);
+        } : null, animate);
+        if (keepY > 0) sv.post(() -> sv.scrollTo(0, keepY));
     }
 
     private void deleteSelected() {
@@ -776,7 +927,7 @@ public class RepoView extends FrameLayout {
         Share.Entry e = g.cmds.get(at);
         EditText ce = field(e.content == null ? "" : e.content, "指令");
         body.addView(ce, Ui.margins(c, -1, -2, 0, 10, 0, 10));
-        body.addView(Ui.text(c, "标签", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout chips = Ui.row(c);
         rebuildChips(chips, e.tags);
         body.addView(chips, Ui.margins(c, -1, -2, 0, 8, 0, 0));
@@ -824,7 +975,7 @@ public class RepoView extends FrameLayout {
         intro.setMinLines(2);
         body.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         body.addView(intro, Ui.margins(c, -1, -2, 0, 8, 0, 0));
-        body.addView(Ui.text(c, "标签", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
+        body.addView(Ui.text(c, "标签（无上限，可自定义，点 ✕ 删除）", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
         LinearLayout gChips = Ui.row(c);
         if (g != null) rebuildChips(gChips, g.tags);
         body.addView(gChips, Ui.margins(c, -1, -2, 0, 8, 0, 0));

@@ -179,6 +179,7 @@ public class Online {
             String id = key.substring(dot + 1);
             if (id.startsWith("minecraft:")) id = id.substring(10);
             if (!id.matches("[a-z0-9_]+")) continue;  // 带变体后缀的条目跳过
+            if (id.startsWith("horsearmor")) continue; // 马铠旧版 ID（无下划线），只保留 xxx_horse_armor
             if (key.startsWith("item.")) items.put(id, val);
             else if (key.startsWith("tile.")) { items.put(id, val); blocks.put(id, val); }
             else if (key.startsWith("entity.")) entities.put(id, val);

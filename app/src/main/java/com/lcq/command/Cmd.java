@@ -576,7 +576,7 @@ public class Cmd {
             r.hint = "选择选择器参数";
             for (String[] k : KEYS)
                 if (k[0].startsWith(part) || (!part.isEmpty() && k[1].contains(part))) {
-                    String ins = k[0] + (k[0].equals("scores") || k[0].equals("has_property") ? "={" : "=");
+                    String ins = k[0] + (NESTED_SUB_KEYS.containsKey(k[0]) ? "={" : "=");
                     r.list.add(new Sug(k[0], k[1], ins, false, cur.start + seg));
                 }
             if (part.isEmpty()) r.list.add(new Sug("]", "结束参数", "]", true, cur.start + s.length()));
@@ -588,72 +588,7 @@ public class Cmd {
         if (val.startsWith("!")) { val = val.substring(1); vf++; }
 
         if (NESTED_SUB_KEYS.containsKey(key)) {
-            List<String[]> subs = NESTED_SUB_KEYS.get(key);
-            String inner = val;
-            boolean braced = inner.startsWith("{");
-            if (braced) inner = inner.substring(1);
-
-            // 还没输入 {：只提示输入 {，强制先输入左花括号
-            if (!braced) {
-                r.hint = "输入 { 开始填写 " + key + " 子参数";
-                r.list.add(new Sug("{", "开始 " + key + " 对象", "{", false, vf));
-                return;
-            }
-
-            // 已输入 {：按逗号分割，取最后一个片段作为当前正在编辑的子键
-            String[] parts = inner.split(",");
-            String lastPart = parts[parts.length - 1];
-
-            // 如果最后一段以 } 结尾，说明嵌套对象已结束，回到选择器参数界面
-            if (lastPart.endsWith("}")) {
-                r.hint = "选择选择器参数";
-                for (String[] k : KEYS) {
-                    String ins = k[0] + (k[0].equals("scores") || k[0].equals("has_property") ? "={" : "=");
-                    r.list.add(new Sug(k[0], k[1], ins, false, cur.start + seg));
-                }
-                r.list.add(new Sug("]", "结束选择器", "]", true, cur.start + s.length()));
-                return;
-            }
-
-            int lastEq = lastPart.indexOf('=');
-            if (lastEq < 0) {
-                // 当前正在输入子键名（没有 =）：提示所有可用子键
-                r.hint = "填写 " + key + " 的子参数";
-                String prefix = lastPart;
-                for (String[] sub : subs) {
-                    if (prefix.isEmpty() || sub[0].startsWith(prefix)) {
-                        r.list.add(new Sug(sub[0] + "=", key + " 子参数：" + sub[1], sub[0] + "=", false, vf + 1));
-                    }
-                }
-                r.list.add(new Sug("}", "结束 " + key + " 对象", "}", true, cur.start + s.length()));
-                return;
-            }
-            String subKey = lastPart.substring(0, lastEq);
-            String subVal = lastPart.substring(lastEq + 1);
-            // 定位到 lastPart 在 inner 中的起始位置，算出 subVal 的光标偏移
-            int lastPartStart = inner.lastIndexOf(lastPart);
-            int subVf = vf + (braced ? 1 : 0) + lastPartStart + lastEq + 1;
-            if (subKey.equals("item")) {
-                search("item", subVal, subVf, false, r);
-            } else if (subKey.equals("location")) {
-                for (int i = 0; i < LOCATION_IDS.length; i++) {
-                    if (subVal.isEmpty() || LOCATION_IDS[i].startsWith(subVal))
-                        r.list.add(new Sug(LOCATION_IDS[i], "检查位置：" + LOCATION_CN[i], LOCATION_IDS[i], false, subVf));
-                }
-            } else if (subKey.equals("slot")) {
-                for (int i = 0; i < SLOT_IDS.length; i++) {
-                    if (subVal.isEmpty() || SLOT_IDS[i].startsWith(subVal))
-                        r.list.add(new Sug(SLOT_IDS[i], "槽位：" + SLOT_CN[i], SLOT_IDS[i], false, subVf));
-                }
-            } else if (subKey.equals("data")) {
-                suggestNumber("", new Tok("", subVf), r);
-            } else if (subKey.equals("quantity") || subKey.equals("value")) {
-                suggestNumber("", new Tok("", subVf), r);
-            }
-            if (!subVal.isEmpty()) {
-                r.list.add(0, new Sug("继续添加参数  ,", "当前值 " + subVal, ",", false, cur.start + s.length()));
-                r.list.add(1, new Sug("结束参数  ]", "完成选择器", "]", true, cur.start + s.length()));
-            }
+            nested(key, val, vf, cur, s.length(), r);
             return;
         }
 
@@ -691,6 +626,88 @@ public class Cmd {
         if (!val.isEmpty()) {
             r.list.add(0, new Sug("继续添加参数  ,", "当前值 " + val, ",", false, cur.start + s.length()));
             r.list.add(1, new Sug("结束参数  ]", "完成选择器", "]", true, cur.start + s.length()));
+        }
+    }
+
+    /**
+     * hasitem / scores / has_property 这类嵌套对象参数。
+     * 规则：值必须以 { 开头；对象里的每个子键都要写完整（key=value）；
+     * 没有写 } 之前不能给出 ]，必须先用 } 结束对象。
+     */
+    private void nested(String key, String val, int vf, Tok cur, int sLen, Result r) {
+        List<String[]> subs = NESTED_SUB_KEYS.get(key);
+        int end = cur.start + sLen;
+
+        // 1) 还没输入左花括号：只允许输入 {
+        if (!val.startsWith("{")) {
+            r.hint = key + " 的值必须以 { 开头，请先输入左花括号";
+            r.list.add(new Sug("{", "开始 " + key + " 对象（必须先输入）", "{", false, vf));
+            return;
+        }
+
+        // 2) 找对应的右花括号（子值里没有嵌套，只需计数）
+        int close = -1, depth = 0;
+        for (int i = 0; i < val.length(); i++) {
+            char ch = val.charAt(i);
+            if (ch == '{') depth++;
+            else if (ch == '}') { depth--; if (depth == 0) { close = i; break; } }
+        }
+        if (close >= 0) {
+            r.hint = key + " 已完成，可继续添加其他参数，或结束选择器";
+            r.list.add(new Sug("结束参数  ]", "完成选择器", "]", true, end));
+            r.list.add(new Sug("继续添加参数  ,", "再添加一个选择器参数", ",", false, end));
+            return;
+        }
+
+        // 3) 对象内部：取最后一个以逗号分隔的子键片段
+        String inner = val.substring(1);
+        int segStart = inner.lastIndexOf(',') + 1;
+        String lastPart = inner.substring(segStart);
+        int innerFrom = vf + 1;
+        int segFrom = innerFrom + segStart;
+        int lastEq = lastPart.indexOf('=');
+
+        Set<String> used = new HashSet<>();
+        for (String piece : inner.split(",")) {
+            int e = piece.indexOf('=');
+            if (e > 0 && !piece.substring(e + 1).isEmpty()) used.add(piece.substring(0, e));
+        }
+
+        if (lastEq < 0) {
+            r.hint = "填写 " + key + " 的子参数（写完全部子参数后输入 } 结束）";
+            for (String[] sub : subs) {
+                if (used.contains(sub[0])) continue;
+                if (lastPart.isEmpty() || sub[0].startsWith(lastPart))
+                    r.list.add(new Sug(sub[0] + "=", key + " 子参数：" + sub[1], sub[0] + "=", false, segFrom));
+            }
+            return;
+        }
+
+        String subKey = lastPart.substring(0, lastEq);
+        String subVal = lastPart.substring(lastEq + 1);
+        int subVf = segFrom + lastEq + 1;
+        r.hint = "填写 " + key + " 的子参数 " + subKey;
+        if (subKey.equals("item")) {
+            search("item", subVal, subVf, false, r);
+        } else if (subKey.equals("location")) {
+            for (int i = 0; i < LOCATION_IDS.length; i++)
+                if (subVal.isEmpty() || LOCATION_IDS[i].startsWith(subVal))
+                    r.list.add(new Sug(LOCATION_IDS[i], "检查位置：" + LOCATION_CN[i], LOCATION_IDS[i], false, subVf));
+        } else if (subKey.equals("slot")) {
+            for (int i = 0; i < SLOT_IDS.length; i++)
+                if (subVal.isEmpty() || SLOT_IDS[i].startsWith(subVal))
+                    r.list.add(new Sug(SLOT_IDS[i], "槽位：" + SLOT_CN[i], SLOT_IDS[i], false, subVf));
+        } else if (subKey.equals("data") || subKey.equals("quantity") || subKey.equals("value")) {
+            suggestNumber("", new Tok("", subVf), r);
+        }
+
+        // 当前子键有值后：可继续加子键，或输入 } 结束对象（不会出现 ]）
+        if (!subVal.isEmpty()) {
+            boolean ready = !key.equals("hasitem") || used.contains("item");
+            int at = 0;
+            r.list.add(at++, new Sug("继续添加子参数  ,", "当前值 " + subVal, ",", false, end));
+            if (ready) r.list.add(at, new Sug("结束对象  }", "完成 " + key + "，之后才能结束选择器", "}", false, end));
+            else r.hint = "hasitem 必须先填写 item（物品 ID）才能输入 }";
         }
     }
 
