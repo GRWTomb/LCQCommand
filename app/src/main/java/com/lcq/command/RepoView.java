@@ -240,7 +240,8 @@ public class RepoView extends FrameLayout {
     }
 
     private void copyNotice(String text, String tip) {
-        Ui.copy(c, text, tip);
+        // RepoView 自己会显示悬浮提示，因此这里只复制，不再额外弹系统 Toast。
+        Ui.copySilent(c, text);
         notice(tip);
     }
 

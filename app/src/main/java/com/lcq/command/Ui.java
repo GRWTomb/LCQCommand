@@ -102,9 +102,14 @@ public class Ui {
     public static void toast(Context c, String s) { Toast.makeText(c, s, Toast.LENGTH_SHORT).show(); }
 
     public static void copy(Context c, String s, String tip) {
+        copySilent(c, s);
+        toast(c, tip);
+    }
+
+    /** 仅复制到剪贴板，不弹系统 Toast；适用于已有应用内提示的界面。 */
+    public static void copySilent(Context c, String s) {
         ClipboardManager m = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
         m.setPrimaryClip(ClipData.newPlainText("LLSCommand", s));
-        toast(c, tip);
     }
 
     public static String paste(Context c) {
