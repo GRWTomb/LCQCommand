@@ -17,7 +17,6 @@ public class LookupView extends LinearLayout {
     private final EditText input;
     private final TextView hint;
     private final TextView syntax;
-    private final TextView struct;
     private Cmd.Issue fixable;
     private final List<Cmd.Sug> items = new ArrayList<>();
     private final BaseAdapter adapter;
@@ -51,11 +50,6 @@ public class LookupView extends LinearLayout {
         syntax = Ui.text(c, "", 13, Ui.TEXT);
         syntax.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 4));
         syntax.setMaxLines(3);
-        struct = Ui.text(c, "", 11, Ui.SUB);
-        struct.setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), Ui.dp(c, 2));
-        struct.setMaxLines(2);
-        struct.setVisibility(View.GONE);
-        struct.setOnClickListener(v -> applyFix());
         hint = Ui.text(c, "", 12, Ui.ACCENT);
         hint.setPadding(Ui.dp(c, 4), Ui.dp(c, 4), 0, Ui.dp(c, 4));
         hint.setOnClickListener(v -> applyFix());
@@ -176,7 +170,6 @@ public class LookupView extends LinearLayout {
         });
 
         addView(syntax, Ui.lp(-1, -2));
-        addView(struct, Ui.lp(-1, -2));
         addView(hint, Ui.lp(-1, -2));
         addView(list, new LayoutParams(-1, 0, 1f));
         addView(tools, Ui.margins(c, -1, -2, 0, 6, 0, 6));
@@ -303,11 +296,6 @@ public class LookupView extends LinearLayout {
                     start, line.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         syntax.setText(line);
-
-        // 第二行：结构进度（不替换原来的三色行）
-        String s = eng.structure(current);
-        struct.setText(s);
-        struct.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
 
         // 诊断：只有能定位到具体词的问题才盖掉提示；缺参交给「请填写：X」
         java.util.List<Cmd.Issue> issues = eng.lint(current);

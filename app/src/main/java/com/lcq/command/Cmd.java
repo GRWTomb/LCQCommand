@@ -810,12 +810,17 @@ public class Cmd {
                     if (dictKind(p.type) || "enum".equals(p.type)) suggestParam(p, cur, r);
                     return false;
                 }
+                // sel 写到一半（还没闭合 ]）时，继续给出选择器参数建议，不提前下一参
+                if ("sel".equals(p.type) && !cur.s.endsWith("]")) {
+                    suggestParam(p, cur, r);
+                    return false;
+                }
                 return matchForm(forms, f, pi + 1, t, ti + 1, r, input);
             }
             suggestParam(p, cur, r);
             return p.optional;
         }
-        if (!accepts(p, cur.s)) return false;
+        if (!accepts(p, cur.s)) { suggestParam(p, cur, r); return false; }
         return matchForm(forms, f, pi + 1, t, ti + 1, r, input);
     }
 
