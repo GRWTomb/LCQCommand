@@ -97,8 +97,8 @@ public class Cmd {
         "slot.hotbar", "slot.inventory", "slot.saddle", "slot.weapon.mainhand", "slot.weapon.offhand"
     };
     private static final String[] LOCATION_CN = {
-        "全部装备栏", "身体装备栏", "胸甲", "靴子", "头盔", "护腿", "箱子",
-        "末影箱", "快捷栏", "物品栏", "马鞍栏", "惯用手栏", "副手"
+        "马铠槽", "身体装备栏位", "胸甲", "靴子", "头盔", "护腿", "箱子栏位",
+        "玩家末影箱物品栏", "快捷栏", "物品栏", "马鞍槽位", "惯用手栏位", "副手"
     };
 
     /** JSON 组件逐层可用键。模仿 CHelper 的 JSON 参数引导。 */
@@ -689,13 +689,21 @@ public class Cmd {
         if (subKey.equals("item")) {
             search("item", subVal, subVf, false, r);
         } else if (subKey.equals("location")) {
+            String v = subVal.startsWith("!") ? subVal.substring(1) : subVal;
+            int vfLoc = subVal.startsWith("!") ? subVf + 1 : subVf;
+            if (subVal.isEmpty()) r.list.add(new Sug("!", "不等于（取反）", "!", false, subVf));
             for (int i = 0; i < LOCATION_IDS.length; i++)
-                if (subVal.isEmpty() || LOCATION_IDS[i].startsWith(subVal))
-                    r.list.add(new Sug(LOCATION_IDS[i], "检查位置：" + LOCATION_CN[i], LOCATION_IDS[i], false, subVf));
+                if (v.isEmpty() || LOCATION_IDS[i].startsWith(v))
+                    r.list.add(new Sug(LOCATION_IDS[i], LOCATION_CN[i], LOCATION_IDS[i], false, vfLoc));
         } else if (subKey.equals("slot")) {
-            for (int i = 0; i < SLOT_IDS.length; i++)
-                if (subVal.isEmpty() || SLOT_IDS[i].startsWith(subVal))
-                    r.list.add(new Sug(SLOT_IDS[i], "槽位：" + SLOT_CN[i], SLOT_IDS[i], false, subVf));
+            // slot 是槽位编号（整数或范围，如 0、0..8、..3），配合 location 使用
+            r.hint = "slot 填槽位编号（整数或范围）";
+            if (subVal.isEmpty()) {
+                r.list.add(new Sug("..", "范围", "..", false, subVf));
+                r.list.add(new Sug("!", "不等于（取反）", "!", false, subVf));
+            } else if (!subVal.contains("..") && subVal.matches("!?\\d+")) {
+                r.list.add(0, new Sug("..", "范围（如 " + subVal + "..8）", "..", false, subVf + subVal.length()));
+            }
         } else if (subKey.equals("data") || subKey.equals("quantity") || subKey.equals("value")) {
             suggestNumber("", new Tok("", subVf), r);
         }
