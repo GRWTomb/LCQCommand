@@ -58,17 +58,16 @@ public class LookupView extends LinearLayout {
         errorLine = Ui.text(c, "", 13, 0xFFB5473F);
         errorLine.setPadding(Ui.dp(c, 4), Ui.dp(c, 2), Ui.dp(c, 4), Ui.dp(c, 2));
         errorLine.setVisibility(View.GONE);
-        errorLine.setOnClickListener(v -> {
-            if (errStart < 0) return;
-            EditText in = this.input;
-            in.requestFocus();
-            int len = in.length();
-            in.setSelection(Math.min(errStart, len), Math.min(Math.max(errEnd, errStart), len));
-        });
         hint = Ui.text(c, "", 12, Ui.ACCENT);
         hint.setPadding(Ui.dp(c, 4), Ui.dp(c, 4), 0, Ui.dp(c, 4));
 
         input = new EditText(c);
+        errorLine.setOnClickListener(v -> {
+            if (errStart < 0) return;
+            input.requestFocus();
+            int len = input.length();
+            input.setSelection(Math.min(errStart, len), Math.min(Math.max(errEnd, errStart), len));
+        });
         input.setHint(Tips.next());
         input.setTextSize(14); input.setTextColor(Ui.TEXT); input.setHintTextColor(Ui.SUB);
         input.setSingleLine(true);
