@@ -97,15 +97,10 @@ public class Cmd {
 
     /** JSON 组件逐层可用键。模仿 CHelper 的 JSON 参数引导。 */
     private static final String[][] JSON_COMPONENTS = {
-        {"keep_on_death", "死亡时保留物品"},
-        {"item_lock", "锁定物品"},
-        {"can_place_on", "允许放置在指定方块上"},
-        {"can_destroy", "允许破坏指定方块"},
-        {"display", "显示名称与 lore"},
-        {"Enchantments", "附魔列表"},
-        {"AttributeModifiers", "属性修饰符"},
-        {"BlockEntityTag", "方块实体数据"},
-        {"Pages", "书页内容"}
+        {"minecraft:can_place_on", "允许放置在指定方块上"},
+        {"minecraft:can_destroy", "允许破坏指定方块"},
+        {"minecraft:item_lock", "锁定物品"},
+        {"minecraft:keep_on_death", "死亡时保留物品"}
     };
     private static final String[][] LOCK_MODES = {
         {"lock_in_inventory", "锁定在物品栏"}, {"lock_in_slot", "锁定在当前格子"}
@@ -378,7 +373,8 @@ public class Cmd {
         int last = t.size() - 1;
         if (pi >= f.size()) return ti >= t.size() || (ti == last && t.get(last).s.isEmpty());
         Param p = f.get(pi);
-        if (ti >= t.size()) return p.optional;
+        // 没有继续输入时，可以省略剩余的选填参数；但只要开始填写某一项，就不能跳过它。
+        if (ti >= t.size()) return allOptionalFrom(f, pi);
         if (p.type.equals("cmd")) { collectSuggestions(t, ti, r, input); return false; }
         if (p.type.equals("rest")) { r.hint = "请填写：" + p.name + "（可包含空格）"; return true; }
         if (p.type.equals("chain")) {
@@ -402,17 +398,17 @@ public class Cmd {
         Tok cur = t.get(ti);
         if (ti == last) {
             suggestParam(p, cur, r);
-            boolean ok = p.optional || cur.s.isEmpty();
-            if (p.optional) {
-                // 可选参数 = “写这个 或 跳过它”：同一位置也给出后面参数的提示
-                String keep = r.hint;
-                matchForm(f, pi + 1, t, ti, r, input, cmd);
-                if (!keep.isEmpty()) r.hint = keep;
-            }
-            return ok;
+            // 光标停在空参数处时显示当前参数；不再越过它展示后续选填参数。
+            return cur.s.isEmpty() && allOptionalFrom(f, pi);
         }
-        if (!accepts(p, cur.s)) return p.optional && matchForm(f, pi + 1, t, ti, r, input, cmd);
+        // 严格顺序：当前参数不匹配就报错，不能把同一个 token 交给后面的选填参数。
+        if (!accepts(p, cur.s)) return false;
         return matchForm(f, pi + 1, t, ti + 1, r, input, cmd);
+    }
+
+    private static boolean allOptionalFrom(List<Param> f, int pi) {
+        for (int i = pi; i < f.size(); i++) if (!f.get(i).optional) return false;
+        return true;
     }
 
     private void suggestPos(Param p, int k, Tok cur, Result r) {
@@ -513,8 +509,8 @@ public class Cmd {
     private static String[][] jsonKeys(List<String> path) {
         if (path.isEmpty()) return JSON_COMPONENTS;
         String last = path.get(path.size() - 1);
-        if (last.equals("item_lock")) return new String[][]{{"mode", "锁定方式"}};
-        if (last.equals("can_place_on") || last.equals("can_destroy")) return new String[][]{{"blocks", "方块 ID 列表"}};
+        if (last.equals("minecraft:item_lock") || last.equals("item_lock")) return new String[][]{{"mode", "锁定方式"}};
+        if (last.equals("minecraft:can_place_on") || last.equals("minecraft:can_destroy") || last.equals("can_place_on") || last.equals("can_destroy")) return new String[][]{{"blocks", "方块 ID 列表"}};
         return new String[0][];
     }
 
@@ -555,7 +551,7 @@ public class Cmd {
                 case JsonScan.VALUE: {
                     String k = top.key == null ? "" : top.key;
                     String parent = path.isEmpty() ? "" : path.get(path.size() - 1);
-                    if (k.equals("mode") && parent.equals("item_lock")) {
+                    if (k.equals("mode") && (parent.equals("minecraft:item_lock") || parent.equals("item_lock"))) {
                         r.hint = "选择锁定方式";
                         for (String[] m : LOCK_MODES)
                             if (part.isEmpty() || m[0].startsWith(part))
@@ -563,7 +559,7 @@ public class Cmd {
                     } else if (k.equals("blocks")) {
                         r.hint = "方块列表用 [ ] 括起来";
                         r.list.add(new Sug("[", "开始方块 ID 数组", "[", false, at));
-                    } else if (jsonKeys(java.util.Collections.singletonList(k)).length > 0 || k.equals("keep_on_death")) {
+                    } else if (jsonKeys(java.util.Collections.singletonList(k)).length > 0 || k.equals("minecraft:keep_on_death") || k.equals("keep_on_death")) {
                         r.hint = "组件 " + k + " 的值是对象，请输入 {";
                         r.list.add(new Sug("{", "开始 " + k + " 对象", "{", false, at));
                     } else {

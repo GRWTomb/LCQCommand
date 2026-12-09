@@ -74,8 +74,6 @@ final class Lint {
     private Res form(List<Cmd.Param> f, int start, String name) {
         Res r = new Res();
         int ti = start;
-        Err pending = null;        // 可选参数跳过时记下的原因，若这个 token 最终没人接收就报它
-        int pendingAt = -1;
         for (int pi = 0; pi < f.size(); pi++) {
             Cmd.Param p = f.get(pi);
             if (ti >= toks.size()) {
@@ -107,10 +105,6 @@ final class Lint {
                         return r;
                     }
                     Cmd.Tok bad = toks.get(ti + k);
-                    if (p.optional && k == 0) {
-                        if (pending == null) { pending = new Err(bad.start, bad.start + bad.s.length(), "坐标无效：" + bad.s); pendingAt = ti; }
-                        continue;
-                    }
                     r.err = new Err(bad.start, bad.start + bad.s.length(), "坐标无效：" + bad.s + "（应为数字、~ 或 ^）");
                     r.fail = ti + k;
                     return r;
@@ -121,10 +115,7 @@ final class Lint {
 
             Err e = check(p, t);
             if (e != null) {
-                if (p.optional) {
-                    if (pending == null) { pending = e; pendingAt = ti; }
-                    continue;           // 可选参数不匹配：这个 token 留给后面的参数
-                }
+                // 选填参数可以在末尾省略，但一旦提供后续 token，就必须先匹配当前参数。
                 r.err = e;
                 r.fail = ti;
                 return r;
@@ -133,8 +124,7 @@ final class Lint {
         }
         if (ti < toks.size()) {
             Cmd.Tok x = toks.get(ti);
-            r.err = (pending != null && pendingAt == ti) ? pending
-                    : new Err(x.start, text.length(), "多余的参数：" + x.s);
+            r.err = new Err(x.start, text.length(), "多余的参数：" + x.s);
             r.fail = ti;
             return r;
         }

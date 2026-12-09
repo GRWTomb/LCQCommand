@@ -5,7 +5,7 @@
 ?<页码:int>
 ?<指令名:text>
 @@give|给予物品
-<目标:sel> <物品:item> ?<数量:int:1,16,64> ?<特殊值:int:0> ?<NBT组件:json>
+<目标:sel> <物品:item> ?<数量:int:1,16,64> ?<特殊值:int:0> ?<物品组件:json>
 @@clear|清除物品
 -
 <目标:sel> ?<物品:item> ?<特殊值:int:-1,0> ?<最大数量:int>
@@ -179,8 +179,8 @@ run <指令:cmd>
 <目标:sel> <数值:int:1,20> ?<类型:enum:entity_attack=实体攻击,fall=摔落,fire=火焰,magic=魔法,void=虚空,lightning=雷击,drowning=溺水,suicide=自杀类型,override=无视护甲>
 <目标:sel> <数值:int:1,20> <类型:enum:entity_attack=实体攻击,fall=摔落,fire=火焰,magic=魔法,void=虚空,lightning=雷击,drowning=溺水,suicide=自杀类型,override=无视护甲> entity <来源:sel>
 @@replaceitem|替换物品
-entity <目标:sel> <槽位:enum:slot.weapon.mainhand=主手,slot.weapon.offhand=副手,slot.armor.head=头盔,slot.armor.chest=胸甲,slot.armor.legs=护腿,slot.armor.feet=靴子,slot.hotbar=快捷栏,slot.inventory=背包,slot.enderchest=末影箱,slot.saddle=马鞍> <格子:int:0> ?<旧物品处理:enum:destroy=销毁,keep=保留> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
-block <坐标:pos> slot.container <格子:int:0> ?<旧物品处理:enum:destroy=销毁,keep=保留> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
+entity <目标:sel> <槽位:enum:slot.weapon.mainhand=主手,slot.weapon.offhand=副手,slot.armor.head=头盔,slot.armor.chest=胸甲,slot.armor.legs=护腿,slot.armor.feet=靴子,slot.hotbar=快捷栏,slot.inventory=背包,slot.enderchest=末影箱,slot.saddle=马鞍> <格子:int:0> ?<旧物品处理:enum:destroy=销毁,keep=保留> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<物品组件:json>
+block <坐标:pos> slot.container <格子:int:0> ?<旧物品处理:enum:destroy=销毁,keep=保留> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<物品组件:json>
 @@structure|结构
 save <名称:text> <起点:pos> <终点:pos> ?<包含实体:bool> ?<保存方式:enum:disk=磁盘,memory=内存> ?<包含方块:bool>
 load <名称:text> <坐标:pos> ?<旋转:enum:0_degrees=0度,90_degrees=90度,180_degrees=180度,270_degrees=270度> ?<镜像:enum:none=无,x=X轴,z=Z轴,xz=XZ轴> ?<动画:enum:block_by_block=逐方块,layer_by_layer=逐层> ?<动画秒数:float:1> ?<包含实体:bool> ?<包含方块:bool> ?<含水:bool> ?<完整度:float:100> ?<种子:text>
@@ -304,8 +304,8 @@ change <NPC:sel> <场景:text> ?<玩家:sel>
 @@debug|调试命令
 <操作:enum:start=开始,stop=停止,function=函数>
 @@item|操作物品栏
-entity <目标:sel> <槽位:slot> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
-block <坐标:pos> slot.container <格子:int:0> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<NBT组件:json>
+entity <目标:sel> <槽位:slot> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<物品组件:json>
+block <坐标:pos> slot.container <格子:int:0> <物品:item> ?<数量:int:1,64> ?<特殊值:int:0> ?<物品组件:json>
 @@data|操作数据
 get entity <目标:sel> <路径:text>
 get block <坐标:pos> <路径:text>
