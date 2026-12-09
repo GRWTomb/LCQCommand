@@ -17,6 +17,8 @@ public class LookupView extends LinearLayout {
     private final EditText input;
     private final TextView hint;
     private final TextView syntax;
+    private final TextView struct;
+    private Cmd.Issue fixable;
     private final List<Cmd.Sug> items = new ArrayList<>();
     private final BaseAdapter adapter;
     private final ListView list;
@@ -49,8 +51,14 @@ public class LookupView extends LinearLayout {
         syntax = Ui.text(c, "", 13, Ui.TEXT);
         syntax.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 4));
         syntax.setMaxLines(3);
+        struct = Ui.text(c, "", 11, Ui.SUB);
+        struct.setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), Ui.dp(c, 2));
+        struct.setMaxLines(2);
+        struct.setVisibility(View.GONE);
+        struct.setOnClickListener(v -> applyFix());
         hint = Ui.text(c, "", 12, Ui.ACCENT);
         hint.setPadding(Ui.dp(c, 4), Ui.dp(c, 4), 0, Ui.dp(c, 4));
+        hint.setOnClickListener(v -> applyFix());
 
         input = new EditText(c);
         input.setHint(Tips.next());
@@ -168,6 +176,7 @@ public class LookupView extends LinearLayout {
         });
 
         addView(syntax, Ui.lp(-1, -2));
+        addView(struct, Ui.lp(-1, -2));
         addView(hint, Ui.lp(-1, -2));
         addView(list, new LayoutParams(-1, 0, 1f));
         addView(tools, Ui.margins(c, -1, -2, 0, 6, 0, 6));
@@ -283,19 +292,51 @@ public class LookupView extends LinearLayout {
 
     private void refresh() {
         String current = input.getText().toString().substring(0, cursor());
-        Cmd.Result r = engine(getContext()).complete(current);
+        Cmd eng = engine(getContext());
+        Cmd.Result r = eng.complete(current);
         android.text.SpannableStringBuilder line = new android.text.SpannableStringBuilder();
         int[] colors = {0xFF2E9B62, 0xFFC84B4B, 0xFF328DC2};
-        for (Cmd.SyntaxPart part : engine(getContext()).syntaxProgress(current)) {
+        for (Cmd.SyntaxPart part : eng.syntaxProgress(current)) {
             int start = line.length();
             line.append(part.text);
             line.setSpan(new android.text.style.ForegroundColorSpan(colors[Math.max(0, Math.min(2, part.state))]),
                     start, line.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         syntax.setText(line);
-        hint.setText(r.hint);
+
+        // 第二行：结构进度（不替换原来的三色行）
+        String s = eng.structure(current);
+        struct.setText(s);
+        struct.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
+
+        // 诊断：只有能定位到具体词的问题才盖掉提示；缺参交给「请填写：X」
+        java.util.List<Cmd.Issue> issues = eng.lint(current);
+        fixable = null;
+        String msg = r.hint;
+        int color = Ui.ACCENT;
+        for (Cmd.Issue it : issues) {
+            if (it.from < 0) continue;
+            msg = it.msg + (it.fix == null ? "" : " · 点此改为 " + it.fix);
+            color = Ui.DANGER;
+            if (it.fix != null) fixable = it;
+            break;
+        }
+        hint.setText(msg);
+        hint.setTextColor(color);
+
         items.clear(); items.addAll(r.list);
         adapter.notifyDataSetChanged();
         list.setSelection(0);
+    }
+
+    /** 点提示行：把诊断给出的修正值直接替换进输入框。 */
+    private void applyFix() {
+        Cmd.Issue it = fixable;
+        if (it == null) return;
+        String s = input.getText().toString();
+        int from = Math.max(0, Math.min(it.from, s.length()));
+        int to = Math.max(from, Math.min(it.to, s.length()));
+        String out = s.substring(0, from) + it.fix + s.substring(to);
+        set(out, from + it.fix.length());
     }
 }
