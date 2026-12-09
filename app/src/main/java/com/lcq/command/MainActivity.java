@@ -106,9 +106,17 @@ public class MainActivity extends Activity {
         status = Ui.text(this, "", 15, Ui.TEXT);
         l.addView(status, Ui.lp(-2, -2));
         l.addView(Ui.button(this, "在应用内使用指令查询与仓库", false, this::showTool), Ui.margins(this, -1, -2, 0, 40, 0, 0));
-        TextView note = Ui.text(this, "本软件不会自动更新，请加入交流群获取最新版（群号 " + QQ + "）", 13, Ui.SUB);
+        TextView note = Ui.text(this, "本软件不会自动更新，加入交流群可获取最新版", 13, Ui.SUB);
         note.setGravity(Gravity.CENTER);
-        l.addView(note, Ui.margins(this, -2, -2, 0, 24, 0, 0));
+        l.addView(note, Ui.margins(this, -2, -2, 0, 18, 0, 12));
+        View[] homeOptions = {
+                option("设置", "悬浮窗大小、透明度、自定义图片和动图", this::showSettings),
+                option("赞助支持", "独立开发者，希望有能力的朋友可以赞助支持，感谢您的每一份鼓励", this::showDonate),
+                option("加入交流群", "软件无法自动更新，请加入交流群获取最新版", this::joinGroup)};
+        for (int i = 0; i < homeOptions.length; i++) {
+            l.addView(homeOptions[i], Ui.margins(this, -1, -2, 0, 0, 0, 12));
+            Ui.enter(homeOptions[i], i * 60);
+        }
         page(scroll(l), true, null);
         sync();
     }
@@ -161,23 +169,17 @@ public class MainActivity extends Activity {
 
     private void showMore() {
         LinearLayout l = body();
-        View[] v = {
-                option("设置", "悬浮窗大小、透明度、自定义图片和动图", this::showSettings),
-                option("赞助支持", "独立开发者，希望有能力的朋友可以赞助支持，感谢您的每一份鼓励", this::showDonate),
-                option("加入我们的 QQ 交流群", "群号 " + QQ, this::joinGroup)};
-        for (int i = 0; i < v.length; i++) {
-            l.addView(v[i], Ui.margins(this, -1, -2, 0, 0, 0, 14));
-            Ui.enter(v[i], i * 70);
-        }
+        l.addView(Ui.text(this, "更多", 24, Ui.TEXT));
+        l.addView(Ui.text(this, "设置、赞助支持和加入交流群已移至主页。", 14, Ui.SUB),
+                Ui.margins(this, -1, -2, 0, 12, 0, 0));
         page(scroll(l), false, this::showHome);
     }
 
     private void joinGroup() {
-        Ui.copy(this, QQ, "群号已复制：" + QQ);
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
                     "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=" + QQ + "&card_type=group&source=qrcode")));
-        } catch (ActivityNotFoundException e) { Ui.toast(this, "未能打开 QQ，请手动搜索群号"); }
+        } catch (ActivityNotFoundException e) { Ui.toast(this, "未能打开 QQ，请检查是否已安装 QQ"); }
     }
 
     private void showDonate() {

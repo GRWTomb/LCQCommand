@@ -305,8 +305,8 @@ final class Lint {
         String key = a.key;
         int vs = at + a.vs;
         if (a.array) {
-            if (!key.equals("hasitem")) return new Err(vs, Math.max(vs + 1, at + a.ve), key + " 的值必须以 { 开头");
-            if (a.elems.isEmpty() && a.arrClosed) return new Err(vs, at + a.ve, "hasitem 数组不能为空");
+            if (!Cmd.OBJ_KEYS.contains(key)) return new Err(vs, Math.max(vs + 1, at + a.ve), key + " 不支持对象数组");
+            if (a.elems.isEmpty() && a.arrClosed) return new Err(vs, at + a.ve, key + " 数组不能为空");
             for (SelParse.Arg e : a.elems) {
                 int es = at + e.ks;
                 if (!e.braced) return new Err(es, Math.max(es + 1, at + e.ve), "数组里的每一项都必须是 { } 对象");
@@ -315,7 +315,7 @@ final class Lint {
             }
             SelParse.Arg lastEl = a.elems.isEmpty() ? null : a.elems.get(a.elems.size() - 1);
             if (lastEl != null && lastEl.commaAfter) { int p = at + lastEl.ve; return new Err(p, p + 1, "逗号后面缺少对象"); }
-            if (!a.arrClosed) { int end = at + a.ve; return new Err(end, end, "hasitem 数组缺少右方括号 ]"); }
+            if (!a.arrClosed) { int end = at + a.ve; return new Err(end, end, key + " 数组缺少右方括号 ]"); }
             return null;
         }
         if (!a.braced) {

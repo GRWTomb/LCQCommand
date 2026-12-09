@@ -752,7 +752,7 @@ public class Cmd {
     private void objectValue(String key, SelParse.Arg a, Tok cur, Result r) {
         int end = cur.start + cur.s.length();
         int vs = cur.start + a.vs;
-        boolean arrayOk = key.equals("hasitem");     // 只有 hasitem 支持 [{...},{...}] 数组写法
+        boolean arrayOk = OBJ_KEYS.contains(key);     // 对象型选择器参数支持 [{...},{...}] 数组写法
         if (a.array && arrayOk) {
             if (a.arrClosed) {
                 r.hint = key + " 已完成，可继续添加其他参数，或结束选择器";
@@ -763,12 +763,12 @@ public class Cmd {
             SelParse.Arg e = a.elems.isEmpty() ? null : a.elems.get(a.elems.size() - 1);
             if (e == null || e.commaAfter || !e.braced) {
                 r.hint = "数组里的每一项都必须是 { } 对象，请输入左花括号";
-                r.list.add(new Sug("{", "开始一个物品条件对象", "{", false, end));
+                r.list.add(new Sug("{", "开始一个 " + key + " 条件对象", "{", false, end));
                 return;
             }
             if (e.objClosed) {
                 r.hint = "可再添加一个对象，或输入 ] 结束 " + key + " 数组";
-                r.list.add(new Sug("继续添加对象  ,", "再写一个物品条件", ",", false, end));
+                r.list.add(new Sug("继续添加对象  ,", "再写一个 " + key + " 条件", ",", false, end));
                 r.list.add(new Sug("结束数组  ]", "完成 " + key + " 数组", "]", false, end));
                 return;
             }
@@ -778,7 +778,7 @@ public class Cmd {
         if (!a.braced) {
             r.hint = key + " 的值必须以 { 开头，请先输入左花括号" + (arrayOk ? "（多个条件可用 [ 数组）" : "");
             r.list.add(new Sug("{", "开始 " + key + " 对象（必须先输入）", "{", false, vs));
-            if (arrayOk) r.list.add(new Sug("[", "开始 " + key + " 数组，可写多个物品条件", "[", false, vs));
+            if (arrayOk) r.list.add(new Sug("[", "开始 " + key + " 数组，可写多个条件对象", "[", false, vs));
             return;
         }
         if (a.objClosed) {
