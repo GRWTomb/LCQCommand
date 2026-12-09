@@ -106,6 +106,9 @@ public class MainActivity extends Activity {
         status = Ui.text(this, "", 15, Ui.TEXT);
         l.addView(status, Ui.lp(-2, -2));
         l.addView(Ui.button(this, "在应用内使用指令查询与仓库", false, this::showTool), Ui.margins(this, -1, -2, 0, 40, 0, 0));
+        TextView note = Ui.text(this, "本软件不会自动更新，请加入交流群获取最新版（群号 " + QQ + "）", 13, Ui.SUB);
+        note.setGravity(Gravity.CENTER);
+        l.addView(note, Ui.margins(this, -2, -2, 0, 24, 0, 0));
         page(scroll(l), true, null);
         sync();
     }
