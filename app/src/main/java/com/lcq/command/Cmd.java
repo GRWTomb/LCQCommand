@@ -693,7 +693,7 @@ public class Cmd {
             r.hint = "选择选择器参数";
             for (String[] k : KEYS)
                 if (part.isEmpty() || k[0].startsWith(part) || k[1].contains(part)) {
-                    String ins = k[0] + (OBJ_KEYS.contains(k[0]) && !k[0].equals("hasitem") ? "={" : "=");   // hasitem 可以写 { 也可以写 [
+                    String ins = k[0] + "=";   // 选择参数名时只输入 key=；由用户随后选择 { 对象或 [ 数组
                     r.list.add(new Sug(k[0], k[1], ins, false, from));
                 }
             if (a == null) r.list.add(new Sug("]", "结束参数", "]", true, end));

@@ -9,11 +9,30 @@ import java.io.File;
 
 /** 通用界面工具。 */
 public class Ui {
-    public static final int TEXT = 0xFF24324A, SUB = 0xFF7A879E, ACCENT = 0xFF5B8DEF, LINE = 0xFFE3EAF6, DANGER = 0xFFE0637A;
+    public static int TEXT = 0xFF24324A, SUB = 0xFF7A879E, ACCENT = 0xFF5B8DEF, LINE = 0xFFE3EAF6, DANGER = 0xFFE0637A;
+    public static int BG = 0xFFFFFFFF, CARD = 0xFFFFFFFF, FIELD = 0xFFFFFFFF, SOFT = 0xFFEAF1FE;
+    public static final String PREF_THEME = "theme_mode"; // 0浅色 1深色 2跟随系统
+    public static int themeMode(Context c) { return Store.sp(c).getInt(PREF_THEME, 0); }
+    public static boolean dark(Context c) {
+        int mode = themeMode(c);
+        if (mode == 1) return true;
+        if (mode == 2) return (c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        return false;
+    }
+    public static void applyTheme(Context c) {
+        if (dark(c)) {
+            TEXT=0xFFE8EDF7; SUB=0xFF9AA8BD; ACCENT=0xFF82A9FF; LINE=0xFF344155; DANGER=0xFFFF8296;
+            BG=0xFF151B26; CARD=0xFF202938; FIELD=0xFF293548; SOFT=0xFF2B3B55;
+        } else {
+            TEXT=0xFF24324A; SUB=0xFF7A879E; ACCENT=0xFF5B8DEF; LINE=0xFFE3EAF6; DANGER=0xFFE0637A;
+            BG=0xFFFFFFFF; CARD=0xFFFFFFFF; FIELD=0xFFFFFFFF; SOFT=0xFFEAF1FE;
+        }
+    }
 
     public static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
     public static GradientDrawable round(Context c, int color, float radius) {
+        applyTheme(c);
         GradientDrawable d = new GradientDrawable();
         d.setColor(color); d.setCornerRadius(dp(c, radius));
         return d;
@@ -21,8 +40,9 @@ public class Ui {
 
     /** 白色到浅冷色的渐变。 */
     public static GradientDrawable cool(Context c, float radius) {
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFFFFFFFF, 0xFFF1F6FF, 0xFFE6F4FA});
+        int[] colors = dark(c) ? new int[]{0xFF151B26, 0xFF1C2737, 0xFF202C3D}
+                : new int[]{0xFFFFFFFF, 0xFFF1F6FF, 0xFFE6F4FA};
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
         d.setCornerRadius(dp(c, radius));
         return d;
     }
@@ -37,7 +57,7 @@ public class Ui {
         TextView t = text(c, s, 14, primary ? Color.WHITE : ACCENT);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
-        t.setBackground(round(c, primary ? ACCENT : 0xFFEAF1FE, 12));
+        t.setBackground(round(c, primary ? ACCENT : SOFT, 12));
         press(t, action);
         return t;
     }

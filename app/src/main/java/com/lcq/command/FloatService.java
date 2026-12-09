@@ -26,7 +26,9 @@ public class FloatService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         startAsForeground();
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY; }
-        ui = new ContextThemeWrapper(this, android.R.style.Theme_Material_Light_NoActionBar);
+        Ui.applyTheme(this);
+        ui = new ContextThemeWrapper(this, Ui.dark(this) ? android.R.style.Theme_Material_NoActionBar
+                : android.R.style.Theme_Material_Light_NoActionBar);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         removeAll();
         panel = null;
@@ -60,7 +62,7 @@ public class FloatService extends Service {
         if (bubble == null) {
             bubble = new ImageView(ui);
             bubble.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            bubble.setBackground(Ui.round(ui, 0xFFFFFFFF, 16));
+            bubble.setBackground(Ui.round(ui, Ui.CARD, 16));
             bubble.setClipToOutline(true);
             Ui.setIcon(bubble);
             int s = Ui.dp(ui, Store.bubbleSize(ui));

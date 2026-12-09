@@ -73,7 +73,7 @@ public class LookupView extends LinearLayout {
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        input.setBackground(Ui.round(c, 0xFFFFFFFF, 12));
+        input.setBackground(Ui.round(c, Ui.FIELD, 12));
         input.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10));
 
         LinearLayout bar = Ui.row(c);
@@ -164,7 +164,7 @@ public class LookupView extends LinearLayout {
                     listen.setTextColor(0xFF5B8DEF);
                     listen.setGravity(Gravity.CENTER);
                     listen.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
-                    listen.setBackground(Ui.round(c, 0xFFEAF1FE, 8));
+                    listen.setBackground(Ui.round(c, Ui.SOFT, 8));
                     Ui.press(listen, () -> playSound(c, s.sound));
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
                     lp.leftMargin = Ui.dp(c, 8);

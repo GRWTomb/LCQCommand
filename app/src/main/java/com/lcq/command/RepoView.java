@@ -308,7 +308,7 @@ public class RepoView extends FrameLayout {
 
     private LinearLayout card() {
         LinearLayout l = Ui.column(c);
-        l.setBackground(Ui.round(c, 0xFFFFFFFF, 12));
+        l.setBackground(Ui.round(c, Ui.FIELD, 12));
         l.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 6));
         return l;
     }
@@ -335,7 +335,7 @@ public class RepoView extends FrameLayout {
         TextView t = Ui.text(c, "[" + label + "]", 11, 0xFF00ACC1);
         t.setGravity(Gravity.CENTER);
         t.setPadding(Ui.dp(c, 6), Ui.dp(c, 3), Ui.dp(c, 4), Ui.dp(c, 3));
-        t.setBackground(Ui.round(c, 0xFFE3F2FD, 8));
+        t.setBackground(Ui.round(c, Ui.SOFT, 8));
         row.addView(t);
         if (onRemove != null) {
             TextView x = Ui.text(c, "✕", 11, Ui.DANGER);
@@ -381,7 +381,7 @@ public class RepoView extends FrameLayout {
         final LinearLayout ops = new LinearLayout(c);
         ops.setOrientation(LinearLayout.HORIZONTAL);
         ops.setGravity(Gravity.CENTER_VERTICAL);
-        ops.setBackground(Ui.round(c, 0xFFF0F3F8, 12));
+        ops.setBackground(Ui.round(c, Ui.CARD, 12));
         int btnW = opW / 4;
         ops.setLayoutParams(new FrameLayout.LayoutParams(opW, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END));
         ops.setTranslationX(0);
@@ -412,7 +412,7 @@ public class RepoView extends FrameLayout {
         final LinearLayout card = card();
         if (editing) card.setPadding(Ui.dp(c, 34), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         if (g.pinned) {
-            card.setBackground(Ui.round(c, 0xFFF5F9FF, 12));
+            card.setBackground(Ui.round(c, Ui.CARD, 12));
             View bar = new View(c);
             bar.setBackgroundColor(Ui.ACCENT);
             card.addView(bar, 0, new LinearLayout.LayoutParams(Ui.dp(c, 3), -1));
@@ -955,7 +955,7 @@ public class RepoView extends FrameLayout {
         e.setTextColor(Ui.TEXT); e.setHintTextColor(Ui.SUB);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         e.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        e.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        e.setBackground(Ui.round(c, Ui.FIELD, 10));
         e.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         return e;
     }
@@ -978,7 +978,7 @@ public class RepoView extends FrameLayout {
         et.setTextColor(Ui.TEXT); et.setHintTextColor(Ui.SUB);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         et.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        et.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        et.setBackground(Ui.round(c, Ui.FIELD, 10));
         et.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         body.addView(et, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         body.addView(actions(
@@ -1010,7 +1010,7 @@ public class RepoView extends FrameLayout {
         intro.setTextColor(Ui.TEXT); intro.setHintTextColor(Ui.SUB);
         intro.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         intro.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        intro.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        intro.setBackground(Ui.round(c, Ui.FIELD, 10));
         intro.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         intro.setMinLines(2);
         body.addView(Ui.text(c, "简介", 13, Ui.TEXT), Ui.margins(c, -1, -2, 0, 16, 0, 4));
@@ -1027,7 +1027,7 @@ public class RepoView extends FrameLayout {
         gEt.setTextColor(Ui.TEXT); gEt.setHintTextColor(Ui.SUB);
         gEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         gEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        gEt.setBackground(Ui.round(c, 0xFFFFFFFF, 10));
+        gEt.setBackground(Ui.round(c, Ui.FIELD, 10));
         gEt.setPadding(Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8));
         body.addView(gEt, Ui.margins(c, -1, -2, 0, 8, 0, 0));
         TextView gAdd = Ui.button(c, "添加标签", false, () -> {

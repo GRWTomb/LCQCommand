@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
     private static final String QQ = "1136450248";
     private static final int PICK_ICON = 1, PICK_BG = 2;
     private FrameLayout content;
-    private TextView tabHome, tabMore, status;
+    private TextView status;
     private CheckButton check;
     private Runnable back;
     private boolean waiting;
@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Ui.applyTheme(this);
         LinearLayout root = Ui.column(this);
         root.setFitsSystemWindows(true);
         final GradientDrawable bg = Ui.cool(this, 0);
@@ -37,15 +38,10 @@ public class MainActivity extends Activity {
         gradient.setDuration(7000);
         gradient.setRepeatCount(ValueAnimator.INFINITE);
         gradient.setRepeatMode(ValueAnimator.REVERSE);
-        gradient.addUpdateListener(a -> bg.setColors(new int[]{0xFFFFFFFF, 0xFFF8FBFF, (Integer) a.getAnimatedValue()}));
+        gradient.addUpdateListener(a -> { if (!Ui.dark(this)) bg.setColors(new int[]{0xFFFFFFFF, 0xFFF8FBFF, (Integer) a.getAnimatedValue()}); });
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
-        LinearLayout nav = Ui.row(this);
-        nav.setBackgroundColor(0xE6FFFFFF);
-        tabHome = tab("主页", this::showHome);
-        tabMore = tab("更多", this::showMore);
-        nav.addView(tabHome, Ui.weight()); nav.addView(tabMore, Ui.weight());
-        root.addView(nav, Ui.lp(-1, -2));
+        // 已移除底部“更多”导航，主页作为唯一主页面。
         setContentView(root);
         showHome();
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -68,21 +64,13 @@ public class MainActivity extends Activity {
         if (back != null) back.run(); else super.onBackPressed();
     }
 
-    private TextView tab(String s, Runnable r) {
-        TextView t = Ui.text(this, s, 15, Ui.SUB);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
-        Ui.press(t, r);
-        return t;
-    }
 
     private void page(View v, boolean home, Runnable onBack) {
         back = onBack;
         content.removeAllViews();
         content.addView(v, new FrameLayout.LayoutParams(-1, -1));
         Ui.enter(v, 0);
-        tabHome.setTextColor(home ? Ui.ACCENT : Ui.SUB);
-        tabMore.setTextColor(home ? Ui.SUB : Ui.ACCENT);
+
     }
 
     private LinearLayout body() {
@@ -99,7 +87,13 @@ public class MainActivity extends Activity {
     private void showHome() {
         LinearLayout l = body();
         l.setGravity(Gravity.CENTER_HORIZONTAL);
-        l.addView(Ui.text(this, "LLSCommand", 28, Ui.TEXT), Ui.margins(this, -2, -2, 0, 24, 0, 4));
+        LinearLayout top = Ui.row(this);
+        top.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        top.addView(themeChoice(0), Ui.lp(Ui.dp(this, 42), Ui.dp(this, 42)));
+        top.addView(themeChoice(1), Ui.lp(Ui.dp(this, 42), Ui.dp(this, 42)));
+        top.addView(themeChoice(2), Ui.lp(Ui.dp(this, 42), Ui.dp(this, 42)));
+        l.addView(top, Ui.lp(-1, Ui.dp(this, 46)));
+        l.addView(Ui.text(this, "LLSCommand", 28, Ui.TEXT), Ui.margins(this, -2, -2, 0, 8, 0, 4));
         check = new CheckButton(this);
         Ui.press(check, () -> enable(!FloatService.running));
         l.addView(check, new LinearLayout.LayoutParams(-1, Ui.dp(this, 220)));
@@ -119,6 +113,35 @@ public class MainActivity extends Activity {
         }
         page(scroll(l), true, null);
         sync();
+    }
+
+    private View themeChoice(int mode) {
+        ThemeIconView icon = new ThemeIconView(this, mode);
+        icon.setChosen(Store.sp(this).getInt(Ui.PREF_THEME, 0) == mode);
+        icon.setContentDescription(mode == 0 ? "浅色模式" : mode == 1 ? "深色模式" : "跟随主题");
+        icon.setOnClickListener(v -> {
+            int old = Store.sp(this).getInt(Ui.PREF_THEME, 0);
+            if (old == mode) return;
+            icon.animate().scaleX(0.72f).scaleY(0.72f).rotationBy(mode == 2 ? 180f : 90f).setDuration(140)
+                    .withEndAction(() -> {
+                        Store.sp(this).edit().putInt(Ui.PREF_THEME, mode).apply();
+                        Ui.applyTheme(this);
+                        icon.setScaleX(1f); icon.setScaleY(1f); icon.setRotation(0f);
+                        recreateForTheme();
+                    }).start();
+        });
+        return icon;
+    }
+
+    private void recreateForTheme() {
+        // 先淡出再重建主页，悬浮窗服务同步重启以应用同一套配色。
+        if (content != null) content.animate().alpha(0f).setDuration(120).withEndAction(() -> {
+            if (FloatService.running) {
+                stopService(new Intent(this, FloatService.class));
+                startForegroundService(new Intent(this, FloatService.class));
+            }
+            recreate();
+        }).start();
     }
 
     private void sync() {
@@ -156,7 +179,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setBackground(Ui.round(this, 0xF2FFFFFF, 18));
+        l.setBackground(Ui.round(this, Ui.CARD, 18));
         int p = Ui.dp(this, 16);
         l.setPadding(p, p, p, p);
         LinearLayout txt = Ui.column(this);
@@ -167,13 +190,6 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private void showMore() {
-        LinearLayout l = body();
-        l.addView(Ui.text(this, "更多", 24, Ui.TEXT));
-        l.addView(Ui.text(this, "设置、赞助支持和加入交流群已移至主页。", 14, Ui.SUB),
-                Ui.margins(this, -1, -2, 0, 12, 0, 0));
-        page(scroll(l), false, this::showHome);
-    }
 
     private void joinGroup() {
         try {
@@ -184,7 +200,7 @@ public class MainActivity extends Activity {
 
     private void showDonate() {
         LinearLayout l = body();
-        l.addView(Ui.button(this, "‹ 返回", false, this::showMore), Ui.lp(-2, -2));
+        l.addView(Ui.button(this, "‹ 返回", false, this::showHome), Ui.lp(-2, -2));
         l.addView(Ui.text(this, "感谢您的支持！赞助完全自愿，不赞助也可以使用全部功能。", 14, Ui.TEXT), Ui.margins(this, -1, -2, 0, 14, 0, 14));
         ImageView qr = new ImageView(this);
         qr.setAdjustViewBounds(true);
@@ -200,13 +216,13 @@ public class MainActivity extends Activity {
             return true;
         });
         l.addView(qr, Ui.lp(-1, -2));
-        page(scroll(l), false, this::showMore);
+        page(scroll(l), false, this::showHome);
     }
 
     /** 赞赏码长按悬浮窗菜单：只保留保存到本机。 */
     private void showDonateMenu() {
         LinearLayout menu = Ui.column(this);
-        menu.setBackground(Ui.round(this, 0xFFFFFFFF, 16));
+        menu.setBackground(Ui.round(this, Ui.FIELD, 16));
         menu.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
 
         TextView save = menuItem("保存到本机", false);
@@ -285,7 +301,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         LinearLayout l = body();
-        l.addView(Ui.button(this, "‹ 返回", false, this::showMore), Ui.lp(-2, -2));
+        l.addView(Ui.button(this, "‹ 返回", false, this::showHome), Ui.lp(-2, -2));
         slider(l, "悬浮图标大小", "bubble", 32, 120, Store.bubbleSize(this), "dp");
         slider(l, "窗口宽度", "width", 260, 600, Store.panelWidth(this), "dp");
         slider(l, "窗口高度", "height", 260, 700, Store.panelHeight(this), "dp");
@@ -297,7 +313,7 @@ public class MainActivity extends Activity {
         imageButtons(l, "上传图标", PICK_ICON, Store.iconFile(this));
         l.addView(Ui.text(this, "悬浮窗背景图（支持动图）", 14, Ui.TEXT), Ui.margins(this, -1, -2, 0, 20, 0, 0));
         imageButtons(l, "上传背景", PICK_BG, Store.bgFile(this));
-        page(scroll(l), false, this::showMore);
+        page(scroll(l), false, this::showHome);
     }
 
     private void imageButtons(LinearLayout l, String name, int code, File f) {
