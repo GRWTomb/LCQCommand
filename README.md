@@ -2,6 +2,9 @@
 
 Minecraft Bedrock command helper for Android.
 
+## Unreleased
+- Added a minimalist splash animation on cold start (vertical L/L/S → LCQ, Love → heart, SRX; tap to skip): `SplashView.java`.
+
 ## Changes in 1.3.0
 - Item component JSON is now parsed level by level: once the outermost `}` closes, it reports "complete" and stops suggesting braces; extra `}` is reported as a format error. Components already used are not suggested again.
 - Search matches the beginning only: typing `p` lists identifiers starting with `p` (no more `apple`). Two or more letters also match word initials with the same first letter (`ds` -> `diamond_sword`). Chinese input still matches names containing the text.
