@@ -42,7 +42,17 @@ public class MainActivity extends Activity {
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         // 已移除底部“更多”导航，主页作为唯一主页面。
-        setContentView(root);
+        if (state == null) {
+            // 冷启动时在主界面上方播放开场动画,结束后自行移除
+            final FrameLayout frame = new FrameLayout(this);
+            frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
+            final SplashView splash = new SplashView(this);
+            frame.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+            setContentView(frame);
+            splash.play(() -> frame.removeView(splash));
+        } else {
+            setContentView(root);
+        }
         showHome();
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
