@@ -42,17 +42,8 @@ public class MainActivity extends Activity {
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         // 已移除底部“更多”导航，主页作为唯一主页面。
-        // 外层容器：主页在下，开场动画盖在上面（仅冷启动播放，旋转/换主题重建时不再播放）
-        final FrameLayout host = new FrameLayout(this);
-        host.addView(root, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(host);
+        setContentView(root);
         showHome();
-        if (state == null) {
-            final SplashView splash = new SplashView(this);
-            host.addView(splash, new FrameLayout.LayoutParams(-1, -1));
-            // 开始淡出时重新进入主页，让主页的入场动画在淡出过程中可见
-            splash.play(this::showHome, () -> host.removeView(splash));
-        }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
     }
